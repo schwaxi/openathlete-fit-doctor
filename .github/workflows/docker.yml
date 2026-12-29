@@ -1,7 +1,7 @@
-// Builds the Docker image and publishes it to the GitHub Container Registry
-// (ghcr.io/<owner>/<repository>).
-//  - every push to main  -> tag "edge"
-//  - every tag v1.2.3    -> tags "1.2.3", "1.2", "1" and "latest"
+# Builds the Docker image and publishes it to the GitHub Container Registry
+# (ghcr.io/<owner>/<repository>).
+#  - every push to main  -> tag "edge"
+#  - every tag v1.2.3    -> tags "1.2.3", "1.2", "1" and "latest"
 name: Docker image
 
 on:
