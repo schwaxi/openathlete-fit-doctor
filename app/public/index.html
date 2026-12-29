@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>FIT-Doctor – OpenAthlete</title>
+<style>
+  :root { --bg:#f6f5f2; --card:#fff; --line:#e6e3dc; --txt:#1f2328; --mut:#646b73; --acc:#2f6fed; --err:#c0392b; --ok:#1f8a4c; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; font: 15px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background:var(--bg); color:var(--txt); }
+  header { display:flex; align-items:center; justify-content:space-between; padding:14px 22px; background:#1f2328; color:#fff; }
+  header h1 { margin:0; font-size:20px; letter-spacing:.2px; }
+  header p { margin:0; color:#a9b2bb; font-size:12.5px; }
+  .brand { display:flex; gap:10px; align-items:center; }
+  .logo { font-size:24px; }
+  .who { display:flex; gap:12px; align-items:center; font-size:13px; color:#c9d1d9; }
+  main { max-width:1180px; margin:0 auto; padding:20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:16px 18px; margin-bottom:16px; }
+  h2 { margin:0 0 6px; font-size:16px; }
+  .hint { color:var(--mut); margin:4px 0; font-size:13.5px; }
+  .small { font-size:12.5px; }
+  .row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .space { justify-content:space-between; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .btn { border:1px solid var(--acc); background:var(--acc); color:#fff; border-radius:8px; padding:7px 13px; font:inherit; cursor:pointer; }
+  .btn:hover { filter:brightness(1.07); }
+  .btn.ghost { background:#fff; color:var(--acc); }
+  .btn.small { padding:4px 9px; font-size:12.5px; }
+  .btn.danger { background:#fff; color:var(--err); border-color:var(--err); }
+  .btn:disabled { opacity:.5; cursor:default; }
+  .err { color:var(--err); font-size:13px; }
+  .ok { color:var(--ok); font-size:13px; }
+  input, select { font:inherit; padding:7px 10px; border:1px solid #cfcac0; border-radius:8px; background:#fff; color:var(--txt); }
+  input[type=number] { width:86px; }
+  input[type=search] { width:260px; }
+  .login { max-width:420px; margin:40px auto; }
+  .login form { display:flex; flex-direction:column; gap:10px; margin-top:8px; }
+  .login label { display:flex; flex-direction:column; gap:4px; font-size:13.5px; color:var(--mut); }
+  .progress { height:8px; background:#e9e6df; border-radius:5px; overflow:hidden; margin-top:10px; }
+  .progress > div { height:100%; width:0; background:var(--acc); transition:width .4s; }
+  .inline { display:flex; gap:8px; align-items:center; margin-top:10px; font-size:13px; color:var(--mut); }
+  #list { margin-top:12px; }
+  .act { border-top:1px solid var(--line); }
+  .act:first-child { border-top:0; }
+  .act-head { display:flex; gap:10px; align-items:center; padding:9px 2px; cursor:pointer; flex-wrap:wrap; }
+  .act-head:hover { background:#faf9f6; }
+  .lamp { width:22px; text-align:center; }
+  .date { color:var(--mut); font-size:12.5px; min-width:120px; }
+  .aname { font-weight:600; flex:1 1 220px; }
+  .sport { font-size:11.5px; color:var(--mut); border:1px solid var(--line); border-radius:6px; padding:1px 6px; }
+  .smeta { font-size:12.5px; color:var(--mut); }
+  .counts { font-size:12.5px; color:#444; flex:1 1 260px; }
+  .flag { font-size:11.5px; padding:1px 7px; border-radius:999px; border:1px solid var(--line); }
+  .flag.marked { color:var(--warn); border-color:var(--warn); }
+  .flag.excluded { color:var(--mut); }
+  .flag.replaced { color:var(--ok); border-color:var(--ok); }
+  .act-body { padding:6px 6px 16px 34px; }
+  .find { margin:4px 0; font-size:13.5px; }
+  .find .fch { font-weight:600; }
+  .repair { margin:10px 0 0; padding:10px 12px; background:#faf9f6; border:1px solid var(--line); border-radius:10px; }
+  table.ba { border-collapse:collapse; margin:8px 0; font-size:13px; }
+  table.ba td, table.ba th { border:1px solid var(--line); padding:3px 9px; text-align:right; }
+  table.ba th:first-child, table.ba td:first-child { text-align:left; }
+  .danger-zone { margin-top:10px; padding-top:8px; border-top:1px dashed var(--line); display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  footer { color:var(--mut); font-size:12.5px; text-align:center; padding:10px 0 26px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <span class="logo">🩺</span>
+    <div>
+      <h1>FIT-Doctor</h1>
+      <p>Datenprüfung &amp; Reparatur für OpenAthlete</p>
+    </div>
+  </div>
+  <div id="who" class="who" hidden><span id="whoEmail"></span><button id="logout" class="btn ghost small">Abmelden</button></div>
+</header>
+
+<main>
+  <section id="login" class="card login" hidden>
+    <h2>Anmelden</h2>
+    <p class="hint">Mit deinem OpenAthlete-Konto. Die Zugangsdaten gehen nur an deine OpenAthlete-API; nichts wird gespeichert.</p>
+    <form id="loginForm">
+      <label>E-Mail <input id="loginEmail" type="email" autocomplete="username" required></label>
+      <label>Passwort <input id="loginPass" type="password" autocomplete="current-password" required></label>
+      <button type="submit" class="btn">Anmelden</button>
+      <span id="loginErr" class="err"></span>
+    </form>
+  </section>
+
+  <section id="app" hidden>
+    <div class="card">
+      <div class="row space">
+        <div>
+          <h2>Scan</h2>
+          <p id="statusLine" class="hint"></p>
+        </div>
+        <div class="actions">
+          <button id="btnScanNew" class="btn">Nur neue prüfen</button>
+          <button id="btnScanAll" class="btn ghost">Alles neu prüfen</button>
+          <button id="btnScanStop" class="btn danger" hidden>Stopp</button>
+        </div>
+      </div>
+      <div id="progress" class="progress" hidden><div id="progressBar"></div></div>
+      <p id="scanLine" class="hint small"></p>
+      <p class="hint small">Geprüft werden Puls, Leistung, Trittfrequenz, Höhe, Geschwindigkeit/Tempo und Distanz (inkl. GPS-Ausreißer) – dieselben Regeln wie in der FIT-Werkstatt.</p>
+      <label class="inline">Maximalpuls (bpm, 0 = Regel aus) <input id="cfgHrMax" type="number" min="0" max="240" step="1"/> <button id="btnSaveCfg" class="btn small ghost">Speichern</button></label>
+    </div>
+
+    <div class="card">
+      <div class="row space">
+        <div class="row">
+          <select id="filter">
+            <option value="flagged">Auffällige (🟡 + 🔴)</option>
+            <option value="serious">nur 🔴 Probleme</option>
+            <option value="all">alle gescannten</option>
+          </select>
+          <input id="search" type="search" placeholder="Name oder Datum suchen"/>
+        </div>
+        <span id="listCount" class="hint"></span>
+      </div>
+      <div id="list"></div>
+    </div>
+  </section>
+</main>
+<footer>Alle Dateien bleiben bei dir: OpenAthlete-API auf dem NAS, keine fremden Server.</footer>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,19 @@
+{
+  "name": "openathlete-fit-doctor",
+  "version": "1.0.0",
+  "description": "Unofficial data-quality scanner and repair companion for self-hosted OpenAthlete",
+  "private": true,
+  "type": "module",
+  "main": "app/server.js",
+  "scripts": {
+    "start": "node app/server.js",
+    "check": "node --check app/server.js && node --check app/oa.js && node --check app/findings.js && node --check app/scan.js && node --check app/store.js && node --check app/public/app.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "@garmin/fitsdk": "21.223.0"
+  },
+  "license": "MIT"
+}

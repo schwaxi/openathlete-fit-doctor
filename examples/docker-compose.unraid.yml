@@ -1,0 +1,28 @@
+# FIT-Doctor – Unraid (Docker Compose Manager), neben OpenAthlete
+# Eigener Compose-Projekt-Ordner; nutzt das bestehende OpenAthlete-Netz,
+# damit http://api:3000 erreichbar ist.
+services:
+  fit-doctor:
+    image: ghcr.io/schwaxi/openathlete-fit-doctor:edge
+    container_name: fit-doctor
+    ports:
+      - "8098:8080"
+    environment:
+      OA_API_URL: http://api:3000
+      DATA_DIR: /data
+    volumes:
+      - /mnt/user/appdata/fit-doctor/data:/data
+    networks:
+      - openathlete-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO /dev/null http://127.0.0.1:8080/api/me || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+networks:
+  openathlete-network:
+    external: true
+    name: openathlete_openathlete-network

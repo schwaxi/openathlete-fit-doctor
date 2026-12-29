@@ -1,0 +1,394 @@
+// FIT-Doctor – Oberflaeche (ohne Framework)
+"use strict";
+
+const $ = (s, el = document) => el.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const CH = { hr: "Puls", pow: "Leistung", cad: "Trittfrequenz", alt: "Höhe", spd: "Geschwindigkeit", d: "Distanz" };
+const KIND = { range: "Unmöglicher Wert", spike: "Spitze", flat: "Wert steht still", surge: "Puls-Sprung", high: "Über Maximalpuls", jump: "Distanzsprung", gps: "GPS-Ausreißer" };
+const ACTION = { interp: "wird interpoliert", invalid: "wird entfernt", gps: "Position + Distanz werden entfernt" };
+const SPORTS = {
+  RUNNING: "Laufen", TRAIL_RUNNING: "Trail", CYCLING: "Rad", SWIMMING: "Schwimmen", TRIATHLON: "Triathlon", DUATHLON: "Duathlon",
+  E_BIKE_RIDE: "E-Bike", GRAVEL_RIDE: "Gravel", MOUNTAIN_BIKE_RIDE: "MTB", VIRTUAL_RIDE: "Virtual Ride", VIRTUAL_RUN: "Virtual Run",
+  HIKING: "Wandern", WALK: "Gehen", WORKOUT: "Workout", STRENGTH: "Kraft", NORDIC_SKI: "Langlauf", ALPINE_SKI: "Ski", BACKCOUNTRY_SKI: "Skitour",
+  ROWING: "Rudern", OTHER: "Sonstiges",
+};
+
+const S = { status: null, rows: [], details: {}, open: {}, timer: null };
+
+// ---------------------------------------------------------------------------
+function fmtClock(t) {
+  return new Date(t * 1000).toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+}
+function fmtDate(iso) {
+  if (!iso) return "–";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "–";
+  return `${d.toLocaleDateString("de-AT")} ${d.toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+}
+function fmtDur(sec) {
+  if (sec == null) return "";
+  const s = Math.round(sec);
+  const h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+  return h ? `${h}:${String(m).padStart(2, "0")}` : `${m} min`;
+}
+function fmtVal(ch, v) {
+  if (v == null) return "–";
+  if (ch === "d") return `${(v / 1000).toFixed(2)} km`;
+  if (ch === "spd") return `${Number(v).toFixed(1)} km/h`;
+  if (ch === "alt") return `${Math.round(v)} m`;
+  if (ch === "pow") return `${Math.round(v)} W`;
+  if (ch === "hr") return `${Math.round(v)} bpm`;
+  return `${v} rpm`;
+}
+const fmtSport = (s) => SPORTS[s] || s || "";
+
+// ---------------------------------------------------------------------------
+async function api(method, url, body) {
+  const res = await fetch(url, {
+    method,
+    headers: body !== undefined ? { "Content-Type": "application/json" } : undefined,
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  let data = null;
+  try {
+    data = await res.json();
+  } catch {
+    /* leer */
+  }
+  if (res.status === 401) {
+    showLogin();
+    throw new Error(data?.error || "Bitte anmelden");
+  }
+  if (!res.ok) throw new Error(data?.error || `Fehler ${res.status}`);
+  return data;
+}
+
+function showLogin() {
+  $("#app").hidden = true;
+  $("#who").hidden = true;
+  $("#login").hidden = false;
+  if (S.timer) clearTimeout(S.timer);
+}
+function showApp() {
+  $("#login").hidden = true;
+  $("#app").hidden = false;
+}
+
+// ---------------------------------------------------------------------------
+async function loadStatus() {
+  let st;
+  try {
+    st = await api("GET", "/api/status");
+  } catch {
+    return;
+  }
+  S.status = st;
+  if (!st.loggedIn) return showLogin();
+  showApp();
+  $("#who").hidden = false;
+  $("#whoEmail").textContent = st.email || "";
+  renderStatus();
+  if (st.scan.running) S.timer = setTimeout(() => tickScan(), 1200);
+}
+async function tickScan() {
+  const wasRunning = S.status?.scan?.running;
+  await loadStatus();
+  if (wasRunning && !S.status?.scan?.running) {
+    await loadList(); // Scan fertig
+  }
+}
+
+function renderStatus() {
+  const st = S.status;
+  if (!st) return;
+  const c = st.cache;
+  $("#statusLine").textContent = `${c.activities} Aktivitäten im Cache (${c.withData} mit Aufzeichnung) · ${c.flagged} auffällig, davon ${c.serious} 🔴 · zuletzt gescannt: ${fmtDate(c.updatedAt)}`;
+  const sc = st.scan;
+  $("#btnScanNew").hidden = sc.running;
+  $("#btnScanAll").hidden = sc.running;
+  $("#btnScanStop").hidden = !sc.running;
+  const prog = $("#progress");
+  if (sc.running) {
+    prog.hidden = false;
+    const pct = sc.total ? Math.min(100, Math.round((sc.done / sc.total) * 100)) : 2;
+    $("#progressBar").style.width = `${pct}%`;
+    $("#scanLine").textContent =
+      sc.phase === "list"
+        ? "Lade Aktivitäten …"
+        : `Scan läuft: ${sc.done} / ${sc.total} · ${sc.flagged} auffällig · ${sc.skipped} ohne Daten${sc.waiting || sc.waited ? ` · ${sc.waited}× gewartet (API-Limit)` : ""} · gerade: ${sc.current || "…"}` +
+          (sc.lastError ? ` · zuletzt: ${sc.lastError}` : "");
+  } else {
+    prog.hidden = true;
+    $("#scanLine").textContent = sc.finishedAt
+      ? sc.error
+        ? `Letzter Scan: Fehler – ${sc.error}`
+        : `Letzter Scan: ${fmtDate(sc.finishedAt)} · ${sc.scanned} geprüft, ${sc.flagged} auffällig, ${sc.skipped} ohne Daten` + (sc.waited ? `, ${sc.waited}× API-Limit` : "")
+      : "";
+  }
+  const el = $("#cfgHrMax");
+  if (document.activeElement !== el) el.value = st.cfg.hrMax ?? 0;
+}
+
+// ---------------------------------------------------------------------------
+async function loadList() {
+  const level = $("#filter").value;
+  const q = $("#search").value.trim();
+  let data;
+  try {
+    data = await api("GET", `/api/activities?level=${encodeURIComponent(level)}&q=${encodeURIComponent(q)}`);
+  } catch {
+    return;
+  }
+  S.rows = data.activities;
+  $("#listCount").textContent = `${data.total} Aktivität(en)`;
+  renderList();
+}
+
+function rowHtml(a) {
+  const lamp = a.level === 3 ? "🔴" : a.level === 2 ? "🟡" : "🟢";
+  const counts = (a.counts || []).map((c) => `${CH[c.ch] || c.ch}: ${c.count}× ${KIND[c.kind] || c.kind}`).join(" · ") || (a.noData ? "keine Aufzeichnung" : "");
+  const meta = [a.distance != null ? `${(a.distance / 1000).toFixed(2)} km` : null, a.movingTime ? fmtDur(a.movingTime) : null].filter(Boolean).join(" · ");
+  const flags = [];
+  if (a.marked) flags.push(`<span class="flag marked">markiert</span>`);
+  if (a.excluded) flags.push(`<span class="flag excluded">aus Rekorden ausgeschlossen</span>`);
+  if (a.replaced) flags.push(`<span class="flag replaced">ersetzt</span>`);
+  return `<div class="act" data-id="${a.eventId}">
+    <div class="act-head" data-a="toggle">
+      <span class="lamp">${lamp}</span>
+      <span class="date">${esc(fmtDate(a.startDate))}</span>
+      <span class="aname">#${a.eventId} ${esc(a.name || "")}</span>
+      <span class="sport">${esc(fmtSport(a.sport))}</span>
+      ${meta ? `<span class="smeta">${esc(meta)}</span>` : ""}
+      <span class="counts">${esc(counts)}</span>
+      ${flags.join("")}
+    </div>
+    <div class="act-body" hidden></div>
+  </div>`;
+}
+
+function renderList() {
+  const box = $("#list");
+  if (!S.rows.length) {
+    box.innerHTML = `<p class="hint" style="padding:14px 2px">Nichts anzuzeigen. Noch nicht gescannt? Dann oben „Nur neue prüfen“ klicken.</p>`;
+    return;
+  }
+  box.innerHTML = S.rows.map(rowHtml).join("");
+  for (const id of Object.keys(S.open)) {
+    if (!S.open[id]) continue;
+    const el = box.querySelector(`.act[data-id="${id}"]`);
+    if (el && S.details[id]) renderDetailInto(el);
+  }
+}
+
+function findHtml(f) {
+  const span = f.min === f.max ? fmtVal(f.ch, f.min) : `${fmtVal(f.ch, f.min)}–${fmtVal(f.ch, f.max)}`;
+  const time = f.n > 1 ? `${fmtClock(f.t0)}–${fmtClock(f.t1)}` : fmtClock(f.t0);
+  return `<div class="find"><span class="fch">${CH[f.ch] || f.ch}</span> · ${KIND[f.kind] || f.kind} · ${time} · ${f.n > 1 ? `${f.n} Punkte · ` : ""}${span} <span class="hint small">→ ${ACTION[f.action] || f.action}</span></div>`;
+}
+
+function repairHtml(r) {
+  if (!r) return "";
+  const os = r.opsSummary || {};
+  const opsTxt = [`${os.interp || 0} interpoliert`, `${os.invalid || 0} entfernt`, ...(os.gps ? [`${os.gps} GPS-Ausreißer`] : [])].join(" · ");
+  const chans = r.chans || Object.keys(r.before || {});
+  const rows = chans
+    .map((ch) => {
+      const b = r.before[ch], a = r.after[ch];
+      if (!b || !a) return "";
+      return `<tr><td>${CH[ch] || ch}</td><td>${fmtVal(ch, b.avg)}</td><td>${fmtVal(ch, a.avg)}</td><td>${fmtVal(ch, b.max)}</td><td>${fmtVal(ch, a.max)}</td></tr>`;
+    })
+    .join("");
+  const rest = (r.rest || []).length
+    ? `<p class="hint small">Übrig nach der Reparatur: ${r.rest.map((f) => `${CH[f.ch] || f.ch} ${KIND[f.kind] || f.kind}`).join(", ")}</p>`
+    : `<p class="ok" style="font-size:13px">Nach der Reparatur keine Auffälligkeit mehr übrig.</p>`;
+  return `<div class="repair">
+      <strong>Vorschau der Reparatur</strong>
+      <p class="hint small">${r.changed} Messwerte geändert (${opsTxt}) · ${r.records} Messpunkte · ${Math.round(r.bytes / 1024)} KB</p>
+      <table class="ba"><tr><th>Kanal</th><th>Ø vorher</th><th>Ø nachher</th><th>Max vorher</th><th>Max nachher</th></tr>${rows}</table>
+      ${rest}
+    </div>`;
+}
+
+function detailHtml(id) {
+  const d = S.details[id];
+  if (!d) return `<div class="hint">Lade …</div>`;
+  const out = [];
+  out.push(`<div class="hint small">${d.records} Messpunkte${d.chans?.length ? ` · Kanäle: ${d.chans.map((c) => CH[c] || c).join(", ")}` : ""}${d.noData ? ` · keine Aufzeichnung (${esc(d.note || "")})` : ""}</div>`);
+  for (const f of d.findings || []) out.push(findHtml(f));
+  const flags = [];
+  if (d.marked) flags.push("Name markiert");
+  if (d.exclusion) flags.push(`aus Rekorden ausgeschlossen${d.exclusion.recordExclusionId ? ` (#${d.exclusion.recordExclusionId})` : ""}`);
+  if (d.replaced) flags.push(`ersetzt am ${fmtDate(d.replaced.at)}${d.replaced.newEventId ? ` → Aktivität #${d.replaced.newEventId}` : ""}`);
+  if (flags.length) out.push(`<p class="hint small">Status: ${esc(flags.join(" · "))}</p>`);
+  if (d.replaced) return out.join("");
+  if (d.findings?.length) {
+    out.push(`<div class="row" style="margin-top:10px">
+      <button class="btn" data-a="repair">Reparieren (Vorschau)</button>
+      ${d.repairedOnDisk || d.repair ? `<a class="btn ghost" data-a="download" href="/api/activity/${id}/repaired.fit">Reparierte FIT herunterladen</a>` : ""}
+    </div>`);
+    out.push(repairHtml(d.repair));
+  }
+  out.push(`<div class="danger-zone">
+      <button class="btn small ghost" data-a="mark">${d.marked ? "Markierung entfernen" : "Original markieren"}</button>
+      ${d.exclusion ? `<button class="btn small ghost" data-a="unexclude">Ausschluss aufheben</button>` : `<button class="btn small ghost" data-a="exclude">Aus Rekorden ausschließen</button>`}
+      ${d.findings?.length ? `<button class="btn small danger" data-a="replace">Original löschen &amp; reparierte FIT importieren</button>` : ""}
+    </div>
+    <p class="hint small">„Markieren“ setzt „⚠ Datenfehler – “ vor den Namen. „Ausschließen“ nimmt die Aktivität aus den Bestwerten/Rekorden (Aktivität bleibt). „Ersetzen“ löscht die Aktivität in OpenAthlete und importiert die reparierte FIT – nur bei Aktivitäten ohne Garmin-Rück-Sync.</p>`);
+  return out.join("");
+}
+
+function renderDetailInto(el) {
+  const id = el.dataset.id;
+  const body = el.querySelector(".act-body");
+  body.innerHTML = detailHtml(id);
+  body.hidden = !S.open[id];
+}
+
+async function toggleDetail(id) {
+  const el = $(`#list .act[data-id="${id}"]`);
+  if (!el) return;
+  S.open[id] = !S.open[id];
+  if (!S.open[id]) {
+    renderDetailInto(el);
+    return;
+  }
+  renderDetailInto(el);
+  if (!S.details[id]) {
+    try {
+      S.details[id] = await api("GET", `/api/activity/${id}`);
+    } catch (e) {
+      S.details[id] = { findings: [], records: 0, note: e.message, noData: true };
+    }
+    renderDetailInto(el);
+  }
+}
+
+async function refreshDetail(id) {
+  S.details[id] = await api("GET", `/api/activity/${id}`);
+  const el = $(`#list .act[data-id="${id}"]`);
+  if (el) renderDetailInto(el);
+}
+
+// ---------------------------------------------------------------------------
+async function onDetailClick(ev, id) {
+  const t = ev.target.closest("[data-a]");
+  if (!t) return;
+  const a = t.dataset.a;
+  const el = $(`#list .act[data-id="${id}"]`);
+  const head = el?.querySelector(".act-head");
+  try {
+    if (a === "repair") {
+      t.disabled = true;
+      t.textContent = "Rechne …";
+      const r = await api("POST", `/api/activity/${id}/repair`, {});
+      S.details[id].repair = r;
+      S.details[id].repairedOnDisk = true;
+      renderDetailInto(el);
+    } else if (a === "mark") {
+      const d = S.details[id];
+      const r = await api("POST", `/api/activity/${id}/mark`, { on: !d.marked });
+      d.marked = r.marked;
+      d.name = r.name;
+      if (head) head.querySelector(".aname").textContent = `#${id} ${r.name}`;
+      renderDetailInto(el);
+      await loadList();
+    } else if (a === "exclude") {
+      const r = await api("POST", `/api/activity/${id}/exclude`, {});
+      S.details[id].exclusion = { recordExclusionId: r.exclusion?.recordExclusionId ?? null, type: null, at: new Date().toISOString() };
+      renderDetailInto(el);
+      await loadList();
+    } else if (a === "unexclude") {
+      await api("DELETE", `/api/activity/${id}/exclude`);
+      S.details[id].exclusion = null;
+      renderDetailInto(el);
+      await loadList();
+    } else if (a === "replace") {
+      if (!confirm("Aktivität in OpenAthlete LÖSCHEN und die reparierte FIT importieren?\n\nDas Original wird dabei aus OpenAthlete entfernt (bei Garmin-synchronisierten Aktivitäten kann der nächste Sync es wiederbringen).")) return;
+      t.disabled = true;
+      t.textContent = "Ersetze …";
+      const r = await api("POST", `/api/activity/${id}/replace`, { confirm: true });
+      alert(r.newEventId ? `Erledigt. Neue Aktivität #${r.newEventId} importiert.` : "Erledigt – reparierte FIT wurde importiert.");
+      await refreshDetail(id);
+      await loadList();
+    }
+  } catch (e) {
+    alert(e.message || "Fehler");
+    if (a === "repair" && el) {
+      t.disabled = false;
+      t.textContent = "Reparieren (Vorschau)";
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
+function bind() {
+  $("#loginForm").addEventListener("submit", async (ev) => {
+    ev.preventDefault();
+    $("#loginErr").textContent = "";
+    try {
+      await api("POST", "/api/login", { email: $("#loginEmail").value.trim(), password: $("#loginPass").value });
+      $("#loginPass").value = "";
+      await loadStatus();
+      await loadList();
+    } catch (e) {
+      $("#loginErr").textContent = e.message;
+    }
+  });
+  $("#logout").addEventListener("click", async () => {
+    try {
+      await api("POST", "/api/logout", {});
+    } catch {
+      /* egal */
+    }
+    showLogin();
+  });
+  $("#btnScanNew").addEventListener("click", () => startScan("new"));
+  $("#btnScanAll").addEventListener("click", () => {
+    if (confirm("Alle Aktivitäten neu prüfen? (dauert je nach Anzahl einige Minuten)")) startScan("all");
+  });
+  $("#btnScanStop").addEventListener("click", async () => {
+    try {
+      await api("POST", "/api/scan/stop", {});
+    } catch {
+      /* egal */
+    }
+  });
+  $("#btnSaveCfg").addEventListener("click", async () => {
+    try {
+      await api("PUT", "/api/config", { hrMax: Number($("#cfgHrMax").value || 0) });
+      await loadStatus();
+      $("#scanLine").textContent = "Gespeichert. Für die Maximalpuls-Regel den Scan „alles neu“ laufen lassen.";
+    } catch (e) {
+      alert(e.message);
+    }
+  });
+  $("#filter").addEventListener("change", () => loadList());
+  let t = null;
+  $("#search").addEventListener("input", () => {
+    clearTimeout(t);
+    t = setTimeout(() => loadList(), 250);
+  });
+  $("#list").addEventListener("click", (ev) => {
+    const act = ev.target.closest(".act");
+    const id = act?.dataset.id;
+    if (!id) return;
+    const t2 = ev.target.closest("[data-a]");
+    if (t2 && t2.dataset.a === "toggle") return toggleDetail(id);
+    if (t2) return onDetailClick(ev, id);
+  });
+}
+
+async function startScan(mode) {
+  try {
+    await api("POST", "/api/scan", { mode });
+    await loadStatus();
+  } catch (e) {
+    alert(e.message);
+  }
+}
+
+bind();
+loadStatus().then(async () => {
+  if (S.status?.loggedIn) await loadList();
+});
