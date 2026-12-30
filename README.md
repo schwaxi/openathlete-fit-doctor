@@ -30,7 +30,7 @@ Ampel: 🔴 = mindestens ein „Problem“ (unmöglicher Wert, über Maximalpuls
 - **Scan** über alle Aktivitäten (Jahre 2000 bis jetzt, neueste zuerst) – läuft im Hintergrund mit Fortschrittsanzeige, hält sich an 429-Antworten der API, merkt sich das Ergebnis in `data/scan.json`. „Nur neue prüfen“ nimmt nur Aktivitäten, die noch nicht im Cache sind.
 - **Liste** der auffälligen Aktivitäten (🟡/🔴), Filter nach Ampel, **Sportart** und **Fehlerart** (z. B. „Distanzsprung“ ausblenden – bleibt in `localStorage` gemerkt, „alle“ setzt zurück), Suche nach Name/Datum.
 - **Detail**: alle Befunde mit Zeitfenster, Messpunkten, Werten und was vorgeschlagen wird.
-- **Diagramm-Ansicht** („Diagramm in der Werkstatt“ bzw. „Diagramm“ je Befund): öffnet die kuratierte FIT-Werkstatt-Ansicht mit der FIT der Aktivität in einem neuen Tab – dieselbe Oberfläche wie in der Werkstatt (Kanäle, Kurve, Zoom, Auffälligkeiten). Dafür liegt unter `app/public/werkstatt/` eine Kopie der Werkstatt (statische Dateien, `clean-ui.js` hat nur einen kleinen `?fit=`-Lader zusätzlich) und der Server liefert die FIT unter `/api/activity/<id>/fit`.
+- **Diagramm direkt im Detail** (eingebettet): beim Aufklappen einer Aktivität erscheint unter den Befunden die FIT-Werkstatt-Ansicht (`/werkstatt/?embed=1&fit=…`). Kanal und Zoomfenster folgen dem angeklickten Befund (Klick auf „Distanzsprung 11:02–11:06“ → Distanz-Kurve auf dieses Zeitfenster gezoomt, ±30 s Rand). „In neuem Tab öffnen“ öffnet die Werkstatt offen mit der FIT der Aktivität (einzelne Befunde-Links haben früher den Kanal vorausgewählt). Dafür liegt unter `app/public/werkstatt/` eine Kopie der Werkstatt (statische Dateien, `clean-ui.js` hat den `?fit=`/`embed`-Lader zusätzlich; `index.html` blendet bei `embed` Kopf/Fuß/Drop-Fläche aus) und der Server liefert die FIT unter `/api/activity/<id>/fit`.
 - **Reparieren (Vorschau)**: wendet die vorgeschlagenen Aktionen an (interpolieren / entfernen / GPS-Ausreißer), zeigt Vorher/Nachher (Ø/Max je Kanal), Restbefunde – und legt die reparierte FIT-Datei bereit (Download).
 - **Original markieren**: setzt „⚠ Datenfehler – “ vor den Namen (umkehrbar).
 - **Aus Rekorden ausschließen**: nimmt die Aktivität aus den Bestwerten/Rekorden (`POST /record/exclusions`), die Aktivität selbst bleibt unberührt; jederzeit aufhebbar.
@@ -100,7 +100,8 @@ npm start          # Server auf :8080 (OA_API_URL, DATA_DIR per Umgebung)
 
 `app/fit-io.js` und `app/clean-edit.js` sind Kopien aus der FIT-Werkstatt (`js/fit-io.js`, `js/modules/clean-edit.js`);
 `app/public/werkstatt/` ist ebenfalls eine Kopie (index.html, css/, js/) der FIT-Werkstatt mit einem zusätzlichen
-`?fit=<url>`-Lader in `js/modules/clean-ui.js`. Änderungen gehören in die Werkstatt und werden hierher übertragen.
+`?fit=<url>&embed=1&ch=&t0=&t1=`-Lader und `postMessage`-Ansichtsnachführung (`fd-view`) in `js/modules/clean-ui.js` sowie Embed-CSS in
+`index.html`. Änderungen gehören in die Werkstatt und werden hierher übertragen.
 
 ## API des FIT-Doctors (für Skripte)
 

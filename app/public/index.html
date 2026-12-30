@@ -62,7 +62,12 @@
   .flag.excluded { color:var(--mut); }
   .flag.replaced { color:var(--ok); border-color:var(--ok); }
   .act-body { padding:6px 6px 16px 34px; }
-  .find { margin:4px 0; font-size:13.5px; }
+  .find { margin:4px 0; font-size:13.5px; padding:2px 5px; margin-left:-5px; border-radius:6px; }
+  .find[data-a="focus"] { cursor:pointer; }
+  .find[data-a="focus"]:hover { background:#f4f7ff; }
+  .find.sel { background:#eef4ff; }
+  .ww-wrap { margin-top:10px; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#fff; }
+  iframe.ww { display:block; width:100%; height:480px; border:0; }
   .find .fch { font-weight:600; }
   .repair { margin:10px 0 0; padding:10px 12px; background:#faf9f6; border:1px solid var(--line); border-radius:10px; }
   table.ba { border-collapse:collapse; margin:8px 0; font-size:13px; }

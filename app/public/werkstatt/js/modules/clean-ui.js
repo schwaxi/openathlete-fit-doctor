@@ -76,13 +76,24 @@ export function initClean() {
   if (fitUrl) {
     const cleanTab = document.querySelector('.tab[data-tab="clean"]');
     if (cleanTab) cleanTab.click();
+    const fdApply = (v) => {
+      if (!C.recs) return;
+      if (v.ch && C.avail && C.avail.includes(v.ch)) C.channel = v.ch;
+      const t0 = v.t0 == null || v.t0 === "" ? null : Number(v.t0);
+      const t1 = v.t1 == null || v.t1 === "" ? null : Number(v.t1);
+      if (t0 != null && t1 != null && Number.isFinite(t0) && Number.isFinite(t1) && t1 > t0) setView(t0, t1);
+      else render();
+    };
+    window.addEventListener("message", (e) => {
+      const d = e.data;
+      if (d && d.type === "fd-view" && e.origin === location.origin) fdApply(d);
+    });
     fetch(fitUrl)
       .then((r) => { if (!r.ok) throw new Error("HTTP " + r.status); return r.blob(); })
       .then((blob) => {
         const nm = (fdParams.get("name") || "aktivitaet").replace(/[^A-Za-z0-9._ -äöüÄÖÜß]/g, "_").trim().slice(0, 80) || "aktivitaet";
         return load(new File([blob], nm + ".fit", { type: "application/octet-stream" })).then(() => {
-          const ch = fdParams.get("ch");
-          if (ch && C.avail && C.avail.includes(ch)) { C.channel = ch; render(); }
+          fdApply({ ch: fdParams.get("ch"), t0: fdParams.get("t0"), t1: fdParams.get("t1") });
         });
       })
       .catch((e) => { const err = $("#clean-error"); if (err) { err.textContent = "FIT nicht geladen: " + e.message; err.hidden = false; } });

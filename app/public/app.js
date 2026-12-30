@@ -14,7 +14,7 @@ const SPORTS = {
   ROWING: "Rudern", OTHER: "Sonstiges",
 };
 
-const S = { status: null, rows: [], details: {}, open: {}, timer: null, facets: { sports: [], kinds: [] }, kindsOn: null };
+const S = { status: null, rows: [], details: {}, open: {}, timer: null, facets: { sports: [], kinds: [] }, kindsOn: null, focus: {} };
 const KINDS_STORE = "fd.kinds.v1";
 function loadKindPref() {
   try {
@@ -232,11 +232,33 @@ function chartHref(id, ch) {
   if (ch) ps.set("ch", ch);
   return `/werkstatt/?${ps.toString()}`;
 }
-function findHtml(f, id) {
+const FIND_PAD = 30; // Sekunden links/rechts um das Befund-Fenster
+function focusFinding(id) {
+  const d = S.details[id];
+  if (!d || !d.findings || !d.findings.length) return null;
+  const k = Math.min(Math.max(0, S.focus[id] ?? 0), d.findings.length - 1);
+  return { k, f: d.findings[k] };
+}
+function findView(id) {
+  const ff = focusFinding(id);
+  if (!ff) return null;
+  return { ch: ff.f.ch, t0: Math.round(ff.f.t0 - FIND_PAD), t1: Math.round(ff.f.t1 + FIND_PAD) };
+}
+function postView(id) {
+  const el = $(`#list .act[data-id="${id}"]`);
+  const fr = el?.querySelector("iframe.ww");
+  const v = findView(id);
+  if (!fr || !fr.contentWindow || !v) return;
+  fr.contentWindow.postMessage({ type: "fd-view", ...v }, location.origin);
+}
+
+function findHtml(f, id, k) {
   const span = f.min === f.max ? fmtVal(f.ch, f.min) : `${fmtVal(f.ch, f.min)}–${fmtVal(f.ch, f.max)}`;
   const time = f.n > 1 ? `${fmtClock(f.t0)}–${fmtClock(f.t1)}` : fmtClock(f.t0);
-  const chart = id ? ` · <a class="hint small" target="_blank" rel="noopener" href="${chartHref(id, f.ch)}">Diagramm</a>` : "";
-  return `<div class="find"><span class="fch">${CH[f.ch] || f.ch}</span> · ${KIND[f.kind] || f.kind} · ${time} · ${f.n > 1 ? `${f.n} Punkte · ` : ""}${span} <span class="hint small">→ ${ACTION[f.action] || f.action}</span>${chart}</div>`;
+  const tail = `<span class="hint small">→ ${ACTION[f.action] || f.action}</span>`;
+  if (id == null || k == null) return `<div class="find"><span class="fch">${CH[f.ch] || f.ch}</span> · ${KIND[f.kind] || f.kind} · ${time} · ${f.n > 1 ? `${f.n} Punkte · ` : ""}${span} ${tail}</div>`;
+  const sel = (S.focus[id] ?? 0) === k;
+  return `<div class="find${sel ? " sel" : ""}" data-a="focus" data-k="${k}" role="button" tabindex="0" title="Im Diagramm zeigen"><span class="fch">${CH[f.ch] || f.ch}</span> · ${KIND[f.kind] || f.kind} · ${time} · ${f.n > 1 ? `${f.n} Punkte · ` : ""}${span} ${tail} <span class="hint small">▸ Diagramm</span></div>`;
 }
 
 function repairHtml(r) {
@@ -267,7 +289,7 @@ function detailHtml(id) {
   if (!d) return `<div class="hint">Lade …</div>`;
   const out = [];
   out.push(`<div class="hint small">${d.records} Messpunkte${d.chans?.length ? ` · Kanäle: ${d.chans.map((c) => CH[c] || c).join(", ")}` : ""}${d.noData ? ` · keine Aufzeichnung (${esc(d.note || "")})` : ""}</div>`);
-  for (const f of d.findings || []) out.push(findHtml(f, id));
+  for (const [k, f] of (d.findings || []).entries()) out.push(findHtml(f, id, k));
   const flags = [];
   if (d.marked) flags.push("Name markiert");
   if (d.exclusion) flags.push(`aus Rekorden ausgeschlossen${d.exclusion.recordExclusionId ? ` (#${d.exclusion.recordExclusionId})` : ""}`);
@@ -277,9 +299,15 @@ function detailHtml(id) {
   if (d.findings?.length) {
     out.push(`<div class="row" style="margin-top:10px">
       <button class="btn" data-a="repair">Reparieren (Vorschau)</button>
-      <a class="btn ghost" target="_blank" rel="noopener" href="${chartHref(id)}">Diagramm in der Werkstatt</a>
+      <a class="btn ghost" target="_blank" rel="noopener" href="${chartHref(id)}">In neuem Tab öffnen</a>
       ${d.repairedOnDisk || d.repair ? `<a class="btn ghost" data-a="download" href="/api/activity/${id}/repaired.fit">Reparierte FIT herunterladen</a>` : ""}
     </div>`);
+    const v = findView(id);
+    const wps = new URLSearchParams({ embed: "1", fit: `/api/activity/${id}/fit` });
+    if (d.name) wps.set("name", d.name);
+    if (v) { wps.set("ch", v.ch); wps.set("t0", String(v.t0)); wps.set("t1", String(v.t1)); }
+    out.push(`<div class="ww-wrap"><iframe class="ww" title="Diagramm (Werkstatt)" src="/werkstatt/?${wps.toString()}"></iframe></div>`);
+    out.push(`<p class="hint small">Diagramm wie in der FIT-Werkstatt. Klick auf einen Befund oben springt auf dessen Zeitfenster; im Diagramm kannst du auch selbst Bereiche markieren – geändert wird hier aber nichts, dafür sind „Reparieren“ und die Knöpfe unten da.</p>`);
     out.push(repairHtml(d.repair));
   }
   out.push(`<div class="danger-zone">
@@ -296,6 +324,34 @@ function renderDetailInto(el) {
   const body = el.querySelector(".act-body");
   body.innerHTML = detailHtml(id);
   body.hidden = !S.open[id];
+  if (!body.hidden) wireEmbed(el);
+}
+
+/** Eingebettetes Werkstatt-Diagramm: Hoehe mitwachsen lassen und Ansicht nachfuehren. */
+function wireEmbed(el) {
+  const fr = el.querySelector("iframe.ww");
+  if (!fr || fr._wired) return;
+  fr._wired = true;
+  const sync = () => {
+    if (!fr.isConnected) {
+      clearInterval(fr._t);
+      return;
+    }
+    try {
+      const doc = fr.contentDocument;
+      if (doc && doc.documentElement) fr.style.height = `${Math.max(420, doc.documentElement.scrollHeight + 8)}px`;
+    } catch {
+      /* egal */
+    }
+  };
+  fr.addEventListener("load", () => {
+    sync();
+    setTimeout(sync, 500);
+    setTimeout(sync, 1500);
+    setTimeout(() => postView(el.dataset.id), 250);
+  });
+  fr._t = setInterval(sync, 1000);
+  sync();
 }
 
 async function toggleDetail(id) {
@@ -331,6 +387,12 @@ async function onDetailClick(ev, id) {
   const el = $(`#list .act[data-id="${id}"]`);
   const head = el?.querySelector(".act-head");
   try {
+    if (a === "focus") {
+      S.focus[id] = Number(t.dataset.k) || 0;
+      if (el) el.querySelectorAll(".find[data-a=focus]").forEach((x) => x.classList.toggle("sel", Number(x.dataset.k) === S.focus[id]));
+      postView(id);
+      return;
+    }
     if (a === "repair") {
       t.disabled = true;
       t.textContent = "Rechne …";
