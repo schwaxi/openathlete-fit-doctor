@@ -6,8 +6,8 @@
   <title>FIT-Werkstatt</title>
   <meta name="description" content="FIT-Werkstatt – Garmin-Aktivitäten im Browser reparieren und ergänzen / repair and complete Garmin activities in your browser">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔧</text></svg>">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
-        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <!-- Leaflet 1.9.4 lokal eingebunden (kein CDN noetig; vorher unpkg.com) -->
+  <link rel="stylesheet" href="vendor/leaflet/leaflet.css">
   <link rel="stylesheet" href="css/style.css?v=3e53acb3">
   <!-- FIT-Doctor: embed=1 blendet Kopf/Navigation/Fuss aus (fuer die eingebettete Diagramm-Ansicht) -->
   <script>if (new URLSearchParams(location.search).get("embed")) document.documentElement.classList.add("embed");</script>
@@ -136,8 +136,7 @@
     <a href="https://github.com/schwaxi/fit-werkstatt">GitHub</a>
   </footer>
 
-  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
-          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <script src="vendor/leaflet/leaflet.js"></script>
   <!-- Garmin FIT SDK direkt aus dem offiziellen npm-Paket (wird nicht mitgeliefert, siehe README) -->
   <script type="importmap">
     {

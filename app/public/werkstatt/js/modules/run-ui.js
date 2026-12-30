@@ -283,17 +283,34 @@ function lines(pts, maxGap) {
   if (cur.length) out.push(cur);
   return out;
 }
+function showMapWarn(el, text) {
+  if (!el || el.querySelector(".map-warn")) return;
+  const d = document.createElement("div");
+  d.className = "map-warn";
+  d.textContent = text;
+  el.appendChild(d);
+}
 function renderMap() {
-  if (!window.L) { $("#map").textContent = "Map unavailable"; return; }
+  if (!window.L) { showMapWarn($("#map"), "Karte nicht verfügbar: Leaflet konnte nicht geladen werden."); return; }
   if (map) { map.remove(); map = null; }
   map = L.map("map", { scrollWheelZoom: false });
-  L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(map);
+  const tl = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
+  let tileOk = 0, tileErr = 0;
+  tl.on("tileload", () => { tileOk++; });
+  tl.on("tileerror", () => {
+    tileErr++;
+    if (!tileOk && tileErr >= 3) showMapWarn($("#map"), "Kartenkacheln von OpenStreetMap konnten nicht geladen werden (Internet/DNS-Filter?). Die Route wird trotzdem berechnet.");
+  });
+  tl.addTo(map);
   const col = L.polyline(lines(S.an.routePts ?? S.an.col, 30), { color: "#8a929b", weight: 3, dashArray: "6 6" }).addTo(map);
   L.polyline(lines(S.an.mine, 10), { color: "#1f6fd1", weight: 4 }).addTo(map);
   fillLayer = L.layerGroup().addTo(map);
   posMarker = L.circleMarker([0, 0], { radius: 7, color: "#fff", weight: 2, fillColor: "#23292f", fillOpacity: 1 });
   const b = col.getBounds();
   if (b.isValid()) map.fitBounds(b, { padding: [20, 20] });
+  // Groesse nachpruefen (z. B. wenn der Reiter beim Erzeugen noch nicht sichtbar war)
+  setTimeout(() => map && map.invalidateSize(), 150);
+  setTimeout(() => map && map.invalidateSize(), 600);
 }
 function updateMap() {
   if (!map || !fillLayer) return;

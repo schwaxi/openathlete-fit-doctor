@@ -129,3 +129,8 @@ npm start          # Server auf :8080 (OA_API_URL, DATA_DIR per Umgebung)
 ## Lizenz
 
 MIT
+## Karte
+
+- Die Landkarte der Werkstatt (Reiter „Lücken füllen“ und „Multisport“) nutzt Leaflet 1.9.4 **lokal** (`app/public/werkstatt/vendor/leaflet/`) – kein CDN nötig. Kartenkacheln kommen von OpenStreetMap (`tile.openstreetmap.org`); sind sie nicht erreichbar (Internet/DNS-Filter), erscheint ein Hinweis über der Karte.
+- Karte wird nach dem Einblenden/Reiterwechsel neu vermessen (`invalidateSize`), damit sie nicht leer bleibt.
+

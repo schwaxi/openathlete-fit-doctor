@@ -192,14 +192,32 @@ function render(full) {
   drawMap();
 }
 
+function showMapWarn(el, text) {
+  if (!el || el.querySelector(".map-warn")) return;
+  const d = document.createElement("div");
+  d.className = "map-warn";
+  d.textContent = text;
+  el.appendChild(d);
+}
 function drawMap() {
   const m = M.m, el = $("#mu-map");
   const pos = m.recs.filter((r) => r.lat != null);
-  if (!window.L || pos.length < 2) { el.hidden = true; return; }
+  if (!window.L) { el.hidden = false; showMapWarn(el, "Karte nicht verfügbar: Leaflet konnte nicht geladen werden."); return; }
+  if (pos.length < 2) { el.hidden = true; return; }
+  el.hidden = false;
   if (!M.map || M.map.getContainer() !== el) {
     M.map = L.map(el, { scrollWheelZoom: false });
-    L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" }).addTo(M.map);
+    const tl = L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", { maxZoom: 19, attribution: "© OpenStreetMap" });
+    let tileOk = 0, tileErr = 0;
+    tl.on("tileload", () => { tileOk++; });
+    tl.on("tileerror", () => {
+      tileErr++;
+      if (!tileOk && tileErr >= 3) showMapWarn(el, "Kartenkacheln von OpenStreetMap konnten nicht geladen werden (Internet/DNS-Filter?).");
+    });
+    tl.addTo(M.map);
     M.map.fitBounds(L.latLngBounds(pos.map((r) => [r.lat, r.lon])), { padding: [10, 10] });
+    setTimeout(() => M.map && M.map.invalidateSize(), 150);
+    setTimeout(() => M.map && M.map.invalidateSize(), 600);
   }
   if (M.layer) M.layer.remove();
   M.layer = L.layerGroup().addTo(M.map);

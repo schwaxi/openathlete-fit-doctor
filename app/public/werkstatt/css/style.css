@@ -87,7 +87,8 @@ main { padding-top: 14px; padding-bottom: 30px; }
 .opts { display: grid; gap: 8px; font-size: .92rem; }
 .opts label { display: flex; gap: 8px; align-items: center; }
 
-#map { height: 380px; border-radius: 10px; }
+  #map { height: 380px; border-radius: 10px; position: relative; }
+  .map-warn { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 1100; background: rgba(255,255,255,.96); border: 1px solid var(--line); border-radius: 8px; padding: 8px 12px; font-size: 13px; line-height: 1.35; text-align: center; max-width: 85%; box-shadow: 0 2px 8px rgba(0,0,0,.12); }
 .chart + .chart { margin-top: 10px; }
 .charts-card { position: relative; }
 .charts-card .chart svg { cursor: crosshair; touch-action: pan-y; }
@@ -199,7 +200,7 @@ ol.howto { padding-left: 20px; line-height: 1.6; font-size: .92rem; }
 .mu-head { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center; margin-bottom: 6px; }
 .mu-time { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.05rem; }
 .mu-ctl { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.mu-map { height: 420px; border-radius: 8px; }
+.mu-map { height: 420px; border-radius: 8px; position: relative; }
 .mu-res { font-size: .88rem; }
 .mu-rescard { margin-top: 16px; }
 .mu-rescard .howto, .mu-rescard .note { max-width: 760px; }
