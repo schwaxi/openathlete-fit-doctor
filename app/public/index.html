@@ -122,6 +122,7 @@
       </div>
       <div id="progress" class="progress" hidden><div id="progressBar"></div></div>
       <p id="scanLine" class="hint small"></p>
+      <p class="hint small">Maximalpuls &gt; 0 lässt Werte darüber als „Über Maximalpuls“ (🔴) auffallen – nach dem Speichern „Alles neu prüfen“. Nur schauen ohne „Fehler“: in der Filterzeile „HF max ≥“ (z. B. 180) eintragen.</p>
       <p class="hint small">Geprüft werden Puls, Leistung, Trittfrequenz, Höhe, Geschwindigkeit/Tempo und Distanz (inkl. GPS-Ausreißer) – dieselben Regeln wie in der FIT-Werkstatt.</p>
       <label class="inline">Maximalpuls (bpm, 0 = Regel aus) <input id="cfgHrMax" type="number" min="0" max="240" step="1"/> <button id="btnSaveCfg" class="btn small ghost">Speichern</button></label>
     </div>
@@ -138,6 +139,7 @@
           </select>
           <select id="sport" title="Sportart"><option value="">alle Sportarten</option></select>
           <input id="search" type="search" placeholder="Name oder Datum suchen"/>
+          <input id="hrMin" type="number" min="0" max="240" step="1" placeholder="HF max ≥" title="nur Aktivitäten mit höchstem Puls ab diesem Wert (Feld „HF max“ in der Liste; nach einem Scan mit der neuen Version)"/>
         </div>
         <span id="listCount" class="hint"></span>
       </div>

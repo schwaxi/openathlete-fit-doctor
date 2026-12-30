@@ -135,6 +135,16 @@ MIT
 - Env in fit-doctor: `GARMIN_GATEWAY_URL` (z. B. `http://garmin-gateway:8080`), `GARMIN_GATEWAY_TOKEN` (Gateway-Token), optional `GARMIN_GATEWAY_ACCOUNT` (Standard `default`). Ohne diese Variablen bleibt der Knopf ausgeblendet.
 - Knopf „In Garmin ersetzen (löschen + importieren)“ im Detail: `GET /api/activity/<id>/garmin-match` sucht die passende Garmin-Aktivität über die Startzeit (±10 min, aus `?startDate=&endDate=` beim Gateway); Bestätigung zeigt ID/Name/Distanz/Zeitabstand; ohne Treffer kann man die Garmin-ID von Hand eingeben. `POST /api/activity/<id>/garmin-replace {garminId}` löscht + lädt hoch, setzt `garminReplaced` und hakt den Rollout-Schritt „Garmin“ ab.
 
+## Maximalpuls & HF-Filter
+
+- **Maximalpuls (bpm)** in der Scan-Karte: Werte darüber werden als Fehlerart „Über Maximalpuls“ (🔴, Reparaturvorschlag „entfernt“) gemeldet. Nach dem Speichern fragt der Doctor, ob „Alles neu prüfen“ startet (nötig, damit die Regel greift).
+- **HF max ≥**-Feld in der Filterzeile: filtert die Liste auf Aktivitäten, deren höchster Puls (`hrMaxSeen` im Scan-Cache) mindestens dem Wert entspricht (z. B. 180). Braucht keinen erneuten Scan für andere Schwellen – aber einmal „Alles neu prüfen“ nach dem Update, damit `hrMaxSeen` gefüllt ist. In der Liste steht der Wert als Flag „HF max 183“.
+
+## HF-Sprung ohne Tempowechsel (alte Brustgurte)
+
+- Neue Fehlerart `hrstep` (gelb, „HF-Sprung ohne Tempowechsel“): Median der 20 s davor und danach unterscheidet sich um ≥ 20 bpm, der Übergang passiert in ≤ 12 s, und Tempo (Geschwindigkeit ±max(0,8 km/h; 8 %)) sowie Steigung (≤ 2,5 Prozentpunkte) bleiben gleich. Reparaturvorschlag: interpolieren über das markierte Fenster (±20 s).
+- Regeln in `app/clean-edit.js` (`HR_STEP`) – dieselbe Datei liegt in der Werkstatt-Kopie (`app/public/werkstatt/js/modules/clean-edit.js`), Label in `findings.js`, `app.js` und `i18n.js`.
+
 ## Karte
 
 - Die Landkarte der Werkstatt (Reiter „Lücken füllen“ und „Multisport“) nutzt Leaflet 1.9.4 **lokal** (`app/public/werkstatt/vendor/leaflet/`) – kein CDN nötig. Kartenkacheln kommen von OpenStreetMap (`tile.openstreetmap.org`); sind sie nicht erreichbar (Internet/DNS-Filter), erscheint ein Hinweis über der Karte.

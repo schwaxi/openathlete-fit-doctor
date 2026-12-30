@@ -171,6 +171,7 @@ function rowOf(a) {
     rollout: a.rollout ?? null,
     archive: !!a.archive,
     garminReplaced: a.garminReplaced ?? null,
+    hrMaxSeen: a.hrMaxSeen ?? null,
     noData: !!a.noData,
   };
 }
@@ -478,6 +479,8 @@ async function handle(req, res) {
       const set = new Set(kinds);
       acts = acts.filter((a) => (a.findings ?? []).some((f) => set.has(f.kind)));
     }
+    const minHr = Number(url.searchParams.get("minHr") || 0);
+    if (minHr > 0) acts = acts.filter((a) => a.hrMaxSeen != null && a.hrMaxSeen >= minHr);
     if (q) acts = acts.filter((a) => String(a.name || "").toLowerCase().includes(q) || String(a.startDate || "").includes(q));
     acts.sort((a, b) => new Date(b.startDate || 0) - new Date(a.startDate || 0));
     const rows = acts.slice(0, limit).map(rowOf);

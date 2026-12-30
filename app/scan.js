@@ -104,7 +104,7 @@ export function createScanner({ authed, apiError, store, getHrMax }) {
             job.lastError = `${e.eventId}: ${error}`;
             continue;
           }
-          store.scan.activities[e.eventId] = { ...meta(e), records: 0, findings: [], level: 1, noData: true, note: error, scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed, rollout: keepRollout, archive: keepArchive, garminReplaced: keepGarminReplaced };
+          store.scan.activities[e.eventId] = { ...meta(e), records: 0, findings: [], level: 1, noData: true, hrMaxSeen: null, note: error, scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed, rollout: keepRollout, archive: keepArchive, garminReplaced: keepGarminReplaced };
           job.skipped++;
           job.done++;
           if (job.done % 15 === 0) store.saveScan();
@@ -113,18 +113,19 @@ export function createScanner({ authed, apiError, store, getHrMax }) {
         try {
           const fit = readFit(buffer);
           if ((fit.by.recordMesgs ?? []).length < 10) {
-            store.scan.activities[e.eventId] = { ...meta(e), records: (fit.by.recordMesgs ?? []).length, findings: [], level: 1, noData: true, note: "zu wenige Messpunkte", scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed, rollout: keepRollout, archive: keepArchive, garminReplaced: keepGarminReplaced };
+            store.scan.activities[e.eventId] = { ...meta(e), records: (fit.by.recordMesgs ?? []).length, findings: [], level: 1, noData: true, hrMaxSeen: null, note: "zu wenige Messpunkte", scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed, rollout: keepRollout, archive: keepArchive, garminReplaced: keepGarminReplaced };
             job.skipped++;
           } else {
             const a = analyzeFit(fit, hrMax);
+            const hrSeen = a.recs.reduce((m, r) => (r.hr != null && r.hr >= 30 && r.hr <= 230 && r.hr > m ? r.hr : m), 0) || null;
             const findings = summarizeFindings(a.byCh);
             const level = levelOf(a.byCh);
-            store.scan.activities[e.eventId] = { ...meta(e), records: a.recs.length, chans: a.chans, findings, level, scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed, rollout: keepRollout, archive: keepArchive, garminReplaced: keepGarminReplaced };
+            store.scan.activities[e.eventId] = { ...meta(e), records: a.recs.length, chans: a.chans, findings, level, hrMaxSeen: hrSeen, scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed, rollout: keepRollout, archive: keepArchive, garminReplaced: keepGarminReplaced };
             job.scanned++;
             if (level >= 2) job.flagged++;
           }
         } catch (err) {
-          store.scan.activities[e.eventId] = { ...meta(e), records: 0, findings: [], level: 1, noData: true, note: err.message, scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed, rollout: keepRollout, archive: keepArchive, garminReplaced: keepGarminReplaced };
+          store.scan.activities[e.eventId] = { ...meta(e), records: 0, findings: [], level: 1, noData: true, hrMaxSeen: null, note: err.message, scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed, rollout: keepRollout, archive: keepArchive, garminReplaced: keepGarminReplaced };
           job.skipped++;
           job.lastError = `${e.eventId}: ${err.message}`;
         }

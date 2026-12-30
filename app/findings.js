@@ -12,6 +12,7 @@ export const KIND_LABEL = {
   spike: "Spitze",
   flat: "Wert steht still",
   surge: "Puls-Sprung",
+  hrstep: "HF-Sprung ohne Tempowechsel",
   high: "über Maximalpuls",
   jump: "Distanzsprung",
   gps: "GPS-Ausreißer",

@@ -5,7 +5,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const CH = { hr: "Puls", pow: "Leistung", cad: "Trittfrequenz", alt: "Höhe", spd: "Geschwindigkeit", d: "Distanz" };
-const KIND = { range: "Unmöglicher Wert", spike: "Spitze", flat: "Wert steht still", surge: "Puls-Sprung", high: "Über Maximalpuls", jump: "Distanzsprung", gps: "GPS-Ausreißer" };
+const KIND = { range: "Unmöglicher Wert", spike: "Spitze", flat: "Wert steht still", surge: "Puls-Sprung", hrstep: "HF-Sprung ohne Tempowechsel", high: "Über Maximalpuls", jump: "Distanzsprung", gps: "GPS-Ausreißer" };
 const ACTION = { interp: "wird interpoliert", invalid: "wird entfernt", gps: "Position + Distanz werden entfernt" };
 const SPORTS = {
   RUNNING: "Laufen", TRAIL_RUNNING: "Trail", CYCLING: "Rad", SWIMMING: "Schwimmen", TRIATHLON: "Triathlon", DUATHLON: "Duathlon",
@@ -153,6 +153,8 @@ async function loadList() {
   const q = $("#search").value.trim();
   const sport = $("#sport").value;
   const ps = new URLSearchParams({ level, q, sport });
+  const minHr = $("#hrMin")?.value?.trim() || "";
+  if (minHr) ps.set("minHr", minHr);
   if (S.kindsOn) ps.set("kinds", S.kindsOn.join(",")); // null = alle Fehlerarten
   let data;
   try {
@@ -201,6 +203,7 @@ function rowHtml(a) {
   const roDone = a.rollout ? Object.keys(a.rollout).length : 0;
   if ((a.replaced || roDone > 0) && roDone < ROLLOUT.length) flags.push(`<span class="flag marked">Rollout ${roDone}/${ROLLOUT.length}</span>`);
   if (a.archive) flags.push(`<span class="flag ok">Archiv</span>`);
+  if (a.hrMaxSeen != null) flags.push(`<span class="flag" title="höchster Puls in der Aufzeichnung">HF max ${a.hrMaxSeen}</span>`);
   return `<div class="act" data-id="${a.eventId}">
     <div class="act-head" data-a="toggle">
       <span class="lamp">${lamp}</span>
@@ -571,9 +574,19 @@ function bind() {
   });
   $("#btnSaveCfg").addEventListener("click", async () => {
     try {
-      await api("PUT", "/api/config", { hrMax: Number($("#cfgHrMax").value || 0) });
+      const before = S.status?.cfg?.hrMax ?? 0;
+      const val = Number($("#cfgHrMax").value || 0);
+      await api("PUT", "/api/config", { hrMax: val });
       await loadStatus();
-      $("#scanLine").textContent = "Gespeichert. Für die Maximalpuls-Regel den Scan „alles neu“ laufen lassen.";
+      const line = $("#scanLine");
+      if (val !== before && val > 0) {
+        line.textContent = `Maximalpuls ${val} gespeichert.`;
+        if (confirm(`Maximalpuls ${val} gespeichert.\n\nJetzt alle Aktivitäten neu prüfen, damit die Regel „Über Maximalpuls“ greift? (dauert je nach Anzahl einige Minuten)`)) startScan("all");
+      } else if (val !== before) {
+        line.textContent = "Maximalpuls aus (0) – die Regel „Über Maximalpuls“ greift erst wieder mit einem neuen Scan („Alles neu prüfen“).";
+      } else {
+        line.textContent = "Gespeichert.";
+      }
     } catch (e) {
       alert(e.message);
     }
@@ -604,6 +617,11 @@ function bind() {
   $("#search").addEventListener("input", () => {
     clearTimeout(t);
     t = setTimeout(() => loadList(), 250);
+  });
+  let thr = null;
+  $("#hrMin")?.addEventListener("input", () => {
+    clearTimeout(thr);
+    thr = setTimeout(() => loadList(), 250);
   });
   $("#list").addEventListener("click", (ev) => {
     const act = ev.target.closest(".act");

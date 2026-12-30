@@ -22,6 +22,11 @@ export const HR_SURGE = {
   win: 90, gap: 15, trig: 20, band: 10, min: 35, rise: 15, recover: 30, maxDur: 90, minBase: 8,
   longMin: 70, longRise: 60, longRate: 3, longDur: 600, longRecover: 60,
 };
+// HF-Sprung bei unveraendertem Tempo/Steigung (typisch fuer alte Brustgurte): der Median der 20 s
+// davor und der 20 s danach unterscheidet sich um >= step bpm, der Uebergang passiert in <= maxRise s,
+// und Geschwindigkeit (Tempo) sowie Steigung (Hoehenaenderung) bleiben praktisch gleich.
+// spdAbs/spdRel: erlaubte Tempoaenderung; gradeMax: erlaubte Aenderung der Steigung in Prozentpunkten.
+export const HR_STEP = { win: 20, step: 20, jump: 8, maxRise: 12, minN: 4, spdAbs: 0.8, spdRel: 0.08, gradeMax: 2.5 };
 
 /** Liest die Messpunkte einer gelesenen FIT-Datei (readFit). */
 export function cleanFromFit(fit) {
@@ -257,6 +262,85 @@ export function detect(recs, eff, { hrMax = 0, ch = "hr" } = {}) {
         take({ kind: "high", a: i, b: j, action: "invalid" });
         i = j + 1;
       } else i++;
+    }
+  }
+
+  // 4b. HF-Sprung ohne Tempowechsel (alter Brustgurt): HF springt abrupt (>= HR_STEP.step bpm zwischen
+  //     den Medianen der 20 s davor/danach, Uebergang <= HR_STEP.maxRise s), Tempo (Geschwindigkeit)
+  //     und Steigung (Hoehenaenderung) bleiben gleich. Als Hinweis (gelb), Reparaturvorschlag: interpolieren.
+  if (ch === "hr") {
+    const S = HR_STEP;
+    const idxAt = (i, dir, sec) => {
+      let k = i;
+      for (let m = 0; m < 90; m++) {
+        const k2 = k + dir;
+        if (k2 < 0 || k2 >= n) return -1;
+        if (Math.abs(recs[k2].t - recs[k].t) > 30) return -1;
+        k = k2;
+        if (Math.abs(recs[k].t - recs[i].t) >= sec) return k;
+      }
+      return -1;
+    };
+    const winVals = (i, dir, key) => {
+      const vals = [], ti = recs[i].t;
+      let prev = i;
+      for (let k = i + dir; k >= 0 && k < n; k += dir) {
+        if (Math.abs(recs[k].t - recs[prev].t) > 30) break;
+        if (Math.abs(recs[k].t - ti) > S.win) break;
+        const v = key === "hr" ? eff[k] : recs[k][key];
+        if (key === "hr" ? ok(v) : v != null) vals.push(v);
+        prev = k;
+      }
+      return vals;
+    };
+    const altSlope = (i, dir) => {
+      const ti = recs[i].t;
+      let first = null, last = null, prev = i;
+      for (let k = i + dir; k >= 0 && k < n; k += dir) {
+        if (Math.abs(recs[k].t - recs[prev].t) > 30) break;
+        if (Math.abs(recs[k].t - ti) > S.win) break;
+        if (recs[k].alt != null) { if (!first) first = recs[k]; last = recs[k]; }
+        prev = k;
+      }
+      if (!first || !last || first === last) return null;
+      const dt = last.t - first.t;
+      return Math.abs(dt) >= 5 ? (last.alt - first.alt) / dt : null;
+    };
+    for (let i = 1; i < n - 1; i++) {
+      if (!ok(eff[i])) continue;
+      // billiger Vorfilter: HF aendert sich ueber ~8 s um mindestens S.jump bpm
+      const l8 = idxAt(i, -1, 8), r8 = idxAt(i, 1, 8);
+      if (l8 < 0 || r8 < 0 || eff[l8] == null || eff[r8] == null || Math.abs(eff[r8] - eff[l8]) < S.jump) continue;
+      const hb = winVals(i, -1, "hr"), ha = winVals(i, 1, "hr");
+      if (hb.length < S.minN || ha.length < S.minN) continue;
+      const mb = median(hb), ma = median(ha), d = ma - mb;
+      if (Math.abs(d) < S.step) continue;
+      // abrupt? von "vorher-Niveau" zu "nachher-Niveau" in <= maxRise s
+      let p = -1;
+      for (let k = i - 1; k >= 0 && recs[i].t - recs[k].t <= S.win; k--) {
+        if (eff[k] != null && Math.abs(eff[k] - mb) <= Math.abs(d) * 0.35) { p = k; break; }
+      }
+      let q = -1;
+      for (let k = i; k < n && recs[k].t - recs[i].t <= S.win; k++) {
+        if (eff[k] != null && Math.abs(eff[k] - ma) <= Math.abs(d) * 0.35) { q = k; break; }
+      }
+      if (p < 0 || q < 0 || recs[q].t - recs[p].t > S.maxRise) continue;
+      // Tempo gleich? (ohne Geschwindigkeitsdaten ist "Tempo gleich" nicht pruefbar)
+      const sb = winVals(i, -1, "spd"), sa = winVals(i, 1, "spd");
+      if (sb.length < S.minN || sa.length < S.minN) continue;
+      const vB = median(sb), vA = median(sa), vMid = (vA + vB) / 2;
+      if (Math.abs(vA - vB) > Math.max(S.spdAbs, S.spdRel * vMid)) continue;
+      // Steigung (Hoehenaenderung) gleich? (nur wenn Hoehe in beiden Fenstern vorhanden)
+      const gB = altSlope(i, -1), gA = altSlope(i, 1);
+      if (gB != null && gA != null && vMid > 3) {
+        const vMs = vMid / 3.6;
+        if ((Math.abs(gA - gB) / vMs) * 100 > S.gradeMax) continue;
+      }
+      let a = i, b = i;
+      while (a > 0 && recs[i].t - recs[a - 1].t <= S.win && recs[a].t - recs[a - 1].t <= 30) a--;
+      while (b + 1 < n && recs[b + 1].t - recs[i].t <= S.win && recs[b + 1].t - recs[b].t <= 30) b++;
+      take({ kind: "hrstep", a, b, action: "interp" });
+      i = Math.max(i, b);
     }
   }
 
