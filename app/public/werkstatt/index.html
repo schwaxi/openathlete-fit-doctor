@@ -1,0 +1,160 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FIT-Werkstatt</title>
+  <meta name="description" content="FIT-Werkstatt – Garmin-Aktivitäten im Browser reparieren und ergänzen / repair and complete Garmin activities in your browser">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🔧</text></svg>">
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+  <link rel="stylesheet" href="css/style.css?v=3e53acb3">
+</head>
+<body>
+  <header class="top">
+    <div class="wrap top-inner">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">🔧</span>
+        <div>
+          <h1>FIT-Werkstatt</h1>
+          <p class="tagline" data-i18n="tagline"></p>
+        </div>
+      </div>
+      <div class="lang" role="group" aria-label="Sprache / Language">
+        <button data-lang="de">DE</button><button data-lang="en">EN</button>
+      </div>
+    </div>
+    <nav class="wrap tabs" role="tablist">
+      <button class="tab active" data-tab="run" role="tab"><span data-i18n="tabRun"></span></button>
+      <button class="tab" data-tab="swim" role="tab"><span data-i18n="tabSwim"></span></button>
+      <button class="tab" data-tab="strength" role="tab"><span data-i18n="tabStrength"></span></button>
+      <button class="tab" data-tab="multi" role="tab"><span data-i18n="tabMulti"></span></button>
+      <button class="tab" data-tab="clean" role="tab"><span data-i18n="tabClean"></span></button>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <p class="privacy">🔒 <span data-i18n="privacy"></span></p>
+
+    <section id="tab-run" class="panel">
+      <p class="intro" data-i18n="runIntro"></p>
+      <div class="drops">
+        <label class="drop" id="drop-mine">
+          <input type="file" accept=".fit,.zip" hidden>
+          <span class="drop-dot mine"></span>
+          <strong data-i18n="dropMine"></strong>
+          <small data-i18n="dropMineHint"></small>
+          <span class="drop-state" data-i18n="choose"></span>
+        </label>
+        <label class="drop" id="drop-col">
+          <input type="file" accept=".fit,.gpx,.json,.zip" hidden>
+          <span class="drop-dot col"></span>
+          <strong data-i18n="dropCol"></strong>
+          <small data-i18n="dropColHint"></small>
+          <span class="drop-state" data-i18n="choose"></span>
+        </label>
+        <label class="drop optional" id="drop-mon">
+          <input type="file" accept=".fit,.zip" multiple hidden>
+          <span class="drop-dot mon"></span>
+          <strong data-i18n="dropMon"></strong>
+          <small data-i18n="dropMonHint"></small>
+          <span class="drop-state" data-i18n="choose"></span>
+        </label>
+      </div>
+      <p id="run-error" class="error" hidden></p>
+      <div id="run-work" hidden></div>
+    </section>
+
+    <section id="tab-swim" class="panel" hidden>
+      <p class="intro" data-i18n="swimIntro"></p>
+      <div class="drops one">
+        <label class="drop" id="drop-swim">
+          <input type="file" accept=".fit,.zip" hidden>
+          <span class="drop-dot mine"></span>
+          <strong data-i18n="dropSwim"></strong>
+          <small data-i18n="dropSwimHint"></small>
+          <span class="drop-state" data-i18n="choose"></span>
+        </label>
+      </div>
+      <p id="swim-error" class="error" hidden></p>
+      <div id="swim-work" hidden></div>
+    </section>
+    <section id="tab-multi" class="panel" hidden>
+      <p class="intro" data-i18n="muIntro"></p>
+      <div class="drops one">
+        <label class="drop" id="drop-multi">
+          <input type="file" accept=".fit,.zip" hidden>
+          <span class="drop-dot mine"></span>
+          <strong data-i18n="dropMulti"></strong>
+          <small data-i18n="dropSwimHint"></small>
+          <span class="drop-state" data-i18n="choose"></span>
+        </label>
+      </div>
+      <p id="multi-error" class="error" hidden></p>
+      <div id="multi-work" hidden></div>
+    </section>
+    <section id="tab-strength" class="panel" hidden>
+      <p class="intro" data-i18n="krIntro"></p>
+      <div class="drops one">
+        <label class="drop" id="drop-kraft">
+          <input type="file" accept=".fit,.zip" hidden>
+          <span class="drop-dot mine"></span>
+          <strong data-i18n="dropKraft"></strong>
+          <small data-i18n="dropSwimHint"></small>
+          <span class="drop-state" data-i18n="choose"></span>
+        </label>
+      </div>
+      <p id="kraft-error" class="error" hidden></p>
+      <div id="kraft-work" hidden></div>
+    </section>
+    <section id="tab-clean" class="panel" hidden>
+      <p class="intro" data-i18n="clIntro"></p>
+      <div class="drops one">
+        <label class="drop" id="drop-clean">
+          <input type="file" accept=".fit,.zip" hidden>
+          <span class="drop-dot mine"></span>
+          <strong data-i18n="dropClean"></strong>
+          <small data-i18n="dropSwimHint"></small>
+          <span class="drop-state" data-i18n="choose"></span>
+        </label>
+      </div>
+      <p id="clean-error" class="error" hidden></p>
+      <div id="clean-work" hidden></div>
+    </section>
+  </main>
+
+  <footer class="wrap foot">
+    <span data-i18n="footer"></span> ·
+    <a href="https://github.com/schwaxi/fit-werkstatt">GitHub</a>
+  </footer>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+  <!-- Garmin FIT SDK direkt aus dem offiziellen npm-Paket (wird nicht mitgeliefert, siehe README) -->
+  <script type="importmap">
+    {
+      "imports": {
+        "@garmin/fitsdk": "https://cdn.jsdelivr.net/npm/@garmin/fitsdk@21.223.0/src/index.js",
+        "./js/app.js": "./js/app.js?v=cb080d87",
+        "./js/charts.js": "./js/charts.js?v=3aeaef9a",
+        "./js/fit-io.js": "./js/fit-io.js?v=4198e120",
+        "./js/garmin-link.js": "./js/garmin-link.js?v=5f3b74f9",
+        "./js/i18n.js": "./js/i18n.js?v=3fc4f4ea",
+        "./js/modules/clean-edit.js": "./js/modules/clean-edit.js?v=0d90d66b",
+        "./js/modules/clean-ui.js": "./js/modules/clean-ui.js?v=02b9f01b",
+        "./js/modules/multi-edit.js": "./js/modules/multi-edit.js?v=063900bb",
+        "./js/modules/multi-ui.js": "./js/modules/multi-ui.js?v=55bb9bf8",
+        "./js/modules/run-merge.js": "./js/modules/run-merge.js?v=56d7fe59",
+        "./js/modules/run-ui.js": "./js/modules/run-ui.js?v=84defe3a",
+        "./js/modules/strength-edit.js": "./js/modules/strength-edit.js?v=b313009c",
+        "./js/modules/strength-ui.js": "./js/modules/strength-ui.js?v=85d94e7b",
+        "./js/modules/swim-edit.js": "./js/modules/swim-edit.js?v=c4820108",
+        "./js/modules/swim-ui.js": "./js/modules/swim-ui.js?v=648d0cee",
+        "./js/track.js": "./js/track.js?v=edecc527",
+        "./js/zip.js": "./js/zip.js?v=519d0c11"
+      }
+    }
+  </script>
+  <script type="module" src="js/app.js?v=cb080d87"></script>
+</body>
+</html>

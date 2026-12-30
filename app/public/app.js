@@ -14,7 +14,24 @@ const SPORTS = {
   ROWING: "Rudern", OTHER: "Sonstiges",
 };
 
-const S = { status: null, rows: [], details: {}, open: {}, timer: null };
+const S = { status: null, rows: [], details: {}, open: {}, timer: null, facets: { sports: [], kinds: [] }, kindsOn: null };
+const KINDS_STORE = "fd.kinds.v1";
+function loadKindPref() {
+  try {
+    const v = JSON.parse(localStorage.getItem(KINDS_STORE));
+    S.kindsOn = Array.isArray(v) ? v : null;
+  } catch {
+    S.kindsOn = null;
+  }
+}
+function saveKindPref() {
+  try {
+    if (S.kindsOn == null) localStorage.removeItem(KINDS_STORE);
+    else localStorage.setItem(KINDS_STORE, JSON.stringify(S.kindsOn));
+  } catch {
+    /* egal */
+  }
+}
 
 // ---------------------------------------------------------------------------
 function fmtClock(t) {
@@ -134,15 +151,42 @@ function renderStatus() {
 async function loadList() {
   const level = $("#filter").value;
   const q = $("#search").value.trim();
+  const sport = $("#sport").value;
+  const ps = new URLSearchParams({ level, q, sport });
+  if (S.kindsOn) ps.set("kinds", S.kindsOn.join(",")); // null = alle Fehlerarten
   let data;
   try {
-    data = await api("GET", `/api/activities?level=${encodeURIComponent(level)}&q=${encodeURIComponent(q)}`);
+    data = await api("GET", `/api/activities?${ps.toString()}`);
   } catch {
     return;
   }
+  S.facets = data.facets || { sports: [], kinds: [] };
   S.rows = data.activities;
-  $("#listCount").textContent = `${data.total} Aktivität(en)`;
+  renderFacets();
+  const shown = data.shown ?? S.rows.length;
+  $("#listCount").textContent = `${data.total} Aktivität(en)` + (shown < data.total ? ` · angezeigt: ${shown} – Suche/Filter eingrenzen` : "");
   renderList();
+}
+
+function renderFacets() {
+  // Sportarten
+  const sel = $("#sport");
+  const cur = sel.value;
+  const totalSports = S.facets.sports.reduce((n, x) => n + x.count, 0);
+  sel.innerHTML = [`<option value="">alle Sportarten (${totalSports})</option>`]
+    .concat(S.facets.sports.map((s) => `<option value="${esc(s.sport)}">${esc(fmtSport(s.sport) || "ohne")} (${s.count})</option>`))
+    .join("");
+  if ([...sel.options].some((o) => o.value === cur)) sel.value = cur;
+  // Fehlerarten
+  const box = $("#kinds");
+  const allKinds = S.facets.kinds.map((k) => k.kind);
+  const active = new Set(S.kindsOn == null ? allKinds : S.kindsOn.filter((k) => allKinds.includes(k)));
+  box.innerHTML =
+    `<span class="kinds-label">Fehlerarten:</span>` +
+    S.facets.kinds
+      .map((k) => `<button class="chip ${active.has(k.kind) ? "on" : "off"}" data-kind="${esc(k.kind)}" title="ein-/ausblenden">${esc(KIND[k.kind] || k.kind)} <span class="cnt">${k.count}</span></button>`)
+      .join("") +
+    `<button class="btn small ghost" data-kind-all="1">alle</button>`;
 }
 
 function rowHtml(a) {
@@ -181,10 +225,18 @@ function renderList() {
   }
 }
 
-function findHtml(f) {
+function chartHref(id, ch) {
+  const ps = new URLSearchParams({ fit: `/api/activity/${id}/fit` });
+  const d = S.details[id];
+  if (d?.name) ps.set("name", d.name);
+  if (ch) ps.set("ch", ch);
+  return `/werkstatt/?${ps.toString()}`;
+}
+function findHtml(f, id) {
   const span = f.min === f.max ? fmtVal(f.ch, f.min) : `${fmtVal(f.ch, f.min)}–${fmtVal(f.ch, f.max)}`;
   const time = f.n > 1 ? `${fmtClock(f.t0)}–${fmtClock(f.t1)}` : fmtClock(f.t0);
-  return `<div class="find"><span class="fch">${CH[f.ch] || f.ch}</span> · ${KIND[f.kind] || f.kind} · ${time} · ${f.n > 1 ? `${f.n} Punkte · ` : ""}${span} <span class="hint small">→ ${ACTION[f.action] || f.action}</span></div>`;
+  const chart = id ? ` · <a class="hint small" target="_blank" rel="noopener" href="${chartHref(id, f.ch)}">Diagramm</a>` : "";
+  return `<div class="find"><span class="fch">${CH[f.ch] || f.ch}</span> · ${KIND[f.kind] || f.kind} · ${time} · ${f.n > 1 ? `${f.n} Punkte · ` : ""}${span} <span class="hint small">→ ${ACTION[f.action] || f.action}</span>${chart}</div>`;
 }
 
 function repairHtml(r) {
@@ -215,7 +267,7 @@ function detailHtml(id) {
   if (!d) return `<div class="hint">Lade …</div>`;
   const out = [];
   out.push(`<div class="hint small">${d.records} Messpunkte${d.chans?.length ? ` · Kanäle: ${d.chans.map((c) => CH[c] || c).join(", ")}` : ""}${d.noData ? ` · keine Aufzeichnung (${esc(d.note || "")})` : ""}</div>`);
-  for (const f of d.findings || []) out.push(findHtml(f));
+  for (const f of d.findings || []) out.push(findHtml(f, id));
   const flags = [];
   if (d.marked) flags.push("Name markiert");
   if (d.exclusion) flags.push(`aus Rekorden ausgeschlossen${d.exclusion.recordExclusionId ? ` (#${d.exclusion.recordExclusionId})` : ""}`);
@@ -225,6 +277,7 @@ function detailHtml(id) {
   if (d.findings?.length) {
     out.push(`<div class="row" style="margin-top:10px">
       <button class="btn" data-a="repair">Reparieren (Vorschau)</button>
+      <a class="btn ghost" target="_blank" rel="noopener" href="${chartHref(id)}">Diagramm in der Werkstatt</a>
       ${d.repairedOnDisk || d.repair ? `<a class="btn ghost" data-a="download" href="/api/activity/${id}/repaired.fit">Reparierte FIT herunterladen</a>` : ""}
     </div>`);
     out.push(repairHtml(d.repair));
@@ -364,6 +417,27 @@ function bind() {
     }
   });
   $("#filter").addEventListener("change", () => loadList());
+  $("#sport").addEventListener("change", () => loadList());
+  $("#kinds").addEventListener("click", (ev) => {
+    if (ev.target.closest("[data-kind-all]")) {
+      S.kindsOn = null;
+      saveKindPref();
+      renderFacets();
+      loadList();
+      return;
+    }
+    const chip = ev.target.closest(".chip[data-kind]");
+    if (!chip) return;
+    const allKinds = S.facets.kinds.map((k) => k.kind);
+    const active = new Set(S.kindsOn == null ? allKinds : S.kindsOn);
+    const kind = chip.dataset.kind;
+    if (active.has(kind)) active.delete(kind);
+    else active.add(kind);
+    S.kindsOn = active.size === allKinds.length ? null : allKinds.filter((k) => active.has(k));
+    saveKindPref();
+    renderFacets();
+    loadList();
+  });
   let t = null;
   $("#search").addEventListener("input", () => {
     clearTimeout(t);
@@ -389,6 +463,7 @@ async function startScan(mode) {
 }
 
 bind();
+loadKindPref();
 loadStatus().then(async () => {
   if (S.status?.loggedIn) await loadList();
 });

@@ -39,6 +39,13 @@
   .progress { height:8px; background:#e9e6df; border-radius:5px; overflow:hidden; margin-top:10px; }
   .progress > div { height:100%; width:0; background:var(--acc); transition:width .4s; }
   .inline { display:flex; gap:8px; align-items:center; margin-top:10px; font-size:13px; color:var(--mut); }
+  .kinds { margin-top:8px; gap:6px; }
+  .chip { border:1px solid var(--line); background:#fff; color:var(--txt); border-radius:999px; padding:3px 10px; font:inherit; font-size:12.5px; cursor:pointer; display:inline-flex; gap:6px; align-items:center; }
+  .chip .cnt { color:var(--mut); font-size:11.5px; }
+  .chip.on { border-color:var(--acc); background:#eef4ff; color:#12306e; }
+  .chip.off { opacity:.55; text-decoration:line-through; }
+  .kinds-label { font-size:12.5px; color:var(--mut); margin-right:2px; }
+  a.btn { text-decoration:none; display:inline-flex; align-items:center; }
   #list { margin-top:12px; }
   .act { border-top:1px solid var(--line); }
   .act:first-child { border-top:0; }
@@ -111,15 +118,18 @@
     <div class="card">
       <div class="row space">
         <div class="row">
-          <select id="filter">
+          <select id="filter" title="Ampel">
             <option value="flagged">Auffällige (🟡 + 🔴)</option>
             <option value="serious">nur 🔴 Probleme</option>
             <option value="all">alle gescannten</option>
           </select>
+          <select id="sport" title="Sportart"><option value="">alle Sportarten</option></select>
           <input id="search" type="search" placeholder="Name oder Datum suchen"/>
         </div>
         <span id="listCount" class="hint"></span>
       </div>
+      <div class="row kinds" id="kinds"><span class="kinds-label">Fehlerarten:</span></div>
+      <p class="hint small" id="kindHint">Fehlerart anklicken, um ihre Aktivitäten aus- oder einzublenden (z. B. Distanzsprung aus).</p>
       <div id="list"></div>
     </div>
   </section>

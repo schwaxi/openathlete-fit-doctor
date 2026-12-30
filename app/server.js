@@ -106,7 +106,8 @@ const MIME = {
 };
 
 function serveStatic(req, res, urlPath) {
-  const rel = urlPath === "/" ? "/index.html" : urlPath;
+  let rel = urlPath === "/" ? "/index.html" : urlPath;
+  if (rel.endsWith("/")) rel += "index.html";
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) {
     res.writeHead(403);
@@ -152,6 +153,7 @@ function rowOf(a) {
     level: a.level,
     records: a.records,
     counts: [...agg.values()],
+    kinds: [...new Set((a.findings ?? []).map((f) => f.kind))],
     marked: !!a.marked,
     excluded: !!a.exclusion,
     replaced: !!a.replaced,
@@ -290,17 +292,50 @@ async function handle(req, res) {
   if (p === "/api/activities" && req.method === "GET") {
     const level = url.searchParams.get("level") || "flagged"; // flagged | serious | all
     const q = (url.searchParams.get("q") || "").trim().toLowerCase();
-    const limit = Math.min(1000, Math.max(1, Number(url.searchParams.get("limit") || 500)));
-    let acts = Object.values(store.scan.activities);
+    const sport = (url.searchParams.get("sport") || "").trim().toUpperCase();
+    const kindsParam = url.searchParams.get("kinds"); // kommagetrennt; fehlt = alle Fehlerarten
+    const kinds = kindsParam == null ? null : kindsParam.split(",").filter(Boolean);
+    const limit = Math.min(5000, Math.max(1, Number(url.searchParams.get("limit") || 2000)));
+    const all = Object.values(store.scan.activities);
+
+    // Facetten ueber alle auffaelligen Aktivitaeten (unabhaengig von Sportart-/Arten-Filter)
+    const sportFac = new Map(), kindFac = new Map();
+    for (const a of all) {
+      if (a.level < 2) continue;
+      const sp = a.sport || "";
+      sportFac.set(sp, (sportFac.get(sp) || 0) + 1);
+      const seen = new Set();
+      for (const f of a.findings ?? [])
+        if (!seen.has(f.kind)) {
+          seen.add(f.kind);
+          kindFac.set(f.kind, (kindFac.get(f.kind) || 0) + 1);
+        }
+    }
+
+    let acts = all;
     if (level === "flagged") acts = acts.filter((a) => a.level >= 2);
     else if (level === "serious") acts = acts.filter((a) => a.level >= 3);
     else acts = acts.filter((a) => !a.noData);
+    if (sport) acts = acts.filter((a) => String(a.sport || "").toUpperCase() === sport);
+    if (kinds) {
+      const set = new Set(kinds);
+      acts = acts.filter((a) => (a.findings ?? []).some((f) => set.has(f.kind)));
+    }
     if (q) acts = acts.filter((a) => String(a.name || "").toLowerCase().includes(q) || String(a.startDate || "").includes(q));
     acts.sort((a, b) => new Date(b.startDate || 0) - new Date(a.startDate || 0));
-    return send(res, 200, { total: acts.length, activities: acts.slice(0, limit).map(rowOf) });
+    const rows = acts.slice(0, limit).map(rowOf);
+    return send(res, 200, {
+      total: acts.length,
+      shown: rows.length,
+      activities: rows,
+      facets: {
+        sports: [...sportFac.entries()].map(([sp, count]) => ({ sport: sp, count })).sort((x, y) => y.count - x.count),
+        kinds: [...kindFac.entries()].map(([kind, count]) => ({ kind, count })).sort((x, y) => y.count - x.count),
+      },
+    });
   }
 
-  const am = p.match(/^\/api\/activity\/(\d+)(?:\/(repair|repaired\.fit|replace|mark|exclude))?$/);
+  const am = p.match(/^\/api\/activity\/(\d+)(?:\/(repair|repaired\.fit|replace|mark|exclude|fit))?$/);
   if (am) {
     const eventId = Number(am[1]);
     const action = am[2];
@@ -315,6 +350,21 @@ async function handle(req, res) {
         /* egal */
       }
       return send(res, 200, { ...rec, repairedOnDisk: repaired });
+    }
+
+    if (action === "fit" && req.method === "GET") {
+      // Original-FIT fuer die Diagramm-Ansicht (Werkstatt-Viewer)
+      const r = await authed(session, "GET", `/event/${eventId}/fit`, { raw: true });
+      if (!r.ok) return send(res, 502, { error: `FIT nicht abrufbar: ${apiError(r)}` });
+      const date = (rec?.startDate || "").slice(0, 10) || "aktivitaet";
+      const fileName = `${date}-${safeFileName(rec?.name || "aktivitaet")}.fit`;
+      res.writeHead(200, {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": `inline; filename="${encodeURIComponent(fileName)}"; filename*=UTF-8''${encodeURIComponent(fileName)}`,
+        "Content-Length": r.buffer.length,
+        "Cache-Control": "no-store",
+      });
+      return res.end(r.buffer);
     }
 
     if (action === "repair" && req.method === "POST") {
