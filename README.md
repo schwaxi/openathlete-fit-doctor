@@ -129,6 +129,12 @@ npm start          # Server auf :8080 (OA_API_URL, DATA_DIR per Umgebung)
 ## Lizenz
 
 MIT
+## Aktivität in Garmin ersetzen
+
+- Der Doctor spricht dafür das **garmin-gateway** an (`POST /v1/accounts/{konto}/activities/{id}/replace?mode=import`): alte Garmin-Aktivität löschen, reparierte FIT per `import_activity` hochladen – Import **ohne Weitergabe an Dritte** (Strava & Co. bekommen nichts Neues).
+- Env in fit-doctor: `GARMIN_GATEWAY_URL` (z. B. `http://garmin-gateway:8080`), `GARMIN_GATEWAY_TOKEN` (Gateway-Token), optional `GARMIN_GATEWAY_ACCOUNT` (Standard `default`). Ohne diese Variablen bleibt der Knopf ausgeblendet.
+- Knopf „In Garmin ersetzen (löschen + importieren)“ im Detail: `GET /api/activity/<id>/garmin-match` sucht die passende Garmin-Aktivität über die Startzeit (±10 min, aus `?startDate=&endDate=` beim Gateway); Bestätigung zeigt ID/Name/Distanz/Zeitabstand; ohne Treffer kann man die Garmin-ID von Hand eingeben. `POST /api/activity/<id>/garmin-replace {garminId}` löscht + lädt hoch, setzt `garminReplaced` und hakt den Rollout-Schritt „Garmin“ ab.
+
 ## Karte
 
 - Die Landkarte der Werkstatt (Reiter „Lücken füllen“ und „Multisport“) nutzt Leaflet 1.9.4 **lokal** (`app/public/werkstatt/vendor/leaflet/`) – kein CDN nötig. Kartenkacheln kommen von OpenStreetMap (`tile.openstreetmap.org`); sind sie nicht erreichbar (Internet/DNS-Filter), erscheint ein Hinweis über der Karte.

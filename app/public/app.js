@@ -306,6 +306,7 @@ function detailHtml(id) {
   if (d.exclusion) flags.push(`aus Rekorden ausgeschlossen${d.exclusion.recordExclusionId ? ` (#${d.exclusion.recordExclusionId})` : ""}`);
   if (d.dismissed) flags.push(`als „kein Fehler“ geprüft am ${fmtDate(d.dismissed.at)}`);
   if (d.archive) flags.push(`Archiv gesichert am ${fmtDate(d.archive.at)}`);
+  if (d.garminReplaced) flags.push(`in Garmin ersetzt am ${fmtDate(d.garminReplaced.at)} (alte #${d.garminReplaced.oldId}${d.garminReplaced.newId ? ` → neue #${d.garminReplaced.newId}` : ""})`);
   if (d.replaced) flags.push(`ersetzt am ${fmtDate(d.replaced.at)}${d.replaced.newEventId ? ` → Aktivität #${d.replaced.newEventId}` : ""}`);
   if (flags.length) out.push(`<p class="hint small">Status: ${esc(flags.join(" · "))}</p>`);
   if (d.findings?.length) {
@@ -315,7 +316,10 @@ function detailHtml(id) {
     </div>`);
   }
   if (d.replaced) {
-    if (d.archive) out.push(`<div class="row" style="margin-top:8px"><a class="btn ghost" href="/api/activity/${id}/archive.fit?kind=original">Archiv: Original</a>${d.archive.repaired ? ` <a class="btn ghost" href="/api/activity/${id}/archive.fit?kind=repaired">Archiv: repariert</a>` : ""}</div>`);
+    const bits = [];
+    if (d.archive) bits.push(`<a class="btn ghost" href="/api/activity/${id}/archive.fit?kind=original">Archiv: Original</a>${d.archive.repaired ? `<a class="btn ghost" href="/api/activity/${id}/archive.fit?kind=repaired">Archiv: repariert</a>` : ""}`);
+    if (S.status?.gateway?.configured) bits.push(`<button class="btn ghost" data-a="garmin" title="In Garmin Connect: alte Aktivität löschen und die reparierte FIT hochladen (Import ohne Weitergabe an Dritte)">In Garmin ersetzen (löschen + importieren)</button>`);
+    if (bits.length) out.push(`<div class="row" style="margin-top:8px">${bits.join("")}</div>`);
     return out.join("");
   }
   if (d.findings?.length) {
@@ -342,8 +346,9 @@ function detailHtml(id) {
       <button class="btn small ghost" data-a="mark">${d.marked ? "Markierung entfernen" : "Original markieren"}</button>
       ${d.exclusion ? `<button class="btn small ghost" data-a="unexclude">Ausschluss aufheben</button>` : `<button class="btn small ghost" data-a="exclude">Aus Rekorden ausschließen</button>`}
       ${d.findings?.length ? `<button class="btn small danger" data-a="replace">Original löschen &amp; reparierte FIT importieren</button>` : ""}
+      ${S.status?.gateway?.configured ? `<button class="btn small danger" data-a="garmin" title="In Garmin Connect: alte Aktivität löschen und die reparierte FIT hochladen (Import ohne Weitergabe an Dritte); passende Garmin-Aktivität wird über die Startzeit gesucht">In Garmin ersetzen (löschen + importieren)</button>` : ""}
     </div>
-    <p class="hint small">„Markieren“ setzt „⚠ Datenfehler – “ vor den Namen. „Ausschließen“ nimmt die Aktivität aus den Bestwerten/Rekorden (Aktivität bleibt). „Ersetzen“ löscht die Aktivität in OpenAthlete und importiert die reparierte FIT – nur bei Aktivitäten ohne Garmin-Rück-Sync. „Kein Fehler – passt so“ markiert die Aktivität als geprüft (Fehlalarm): nichts wird geändert, sie zählt nicht mehr als auffällig und ist unter Filter „✅ geprüft: kein Fehler“ wieder aufhebbar.</p>`);
+    <p class="hint small">„Markieren“ setzt „⚠ Datenfehler – “ vor den Namen. „Ausschließen“ nimmt die Aktivität aus den Bestwerten/Rekorden (Aktivität bleibt). „Ersetzen“ löscht die Aktivität in OpenAthlete und importiert die reparierte FIT – nur bei Aktivitäten ohne Garmin-Rück-Sync. „Kein Fehler – passt so“ markiert die Aktivität als geprüft (Fehlalarm): nichts wird geändert, sie zählt nicht mehr als auffällig und ist unter Filter „✅ geprüft: kein Fehler“ wieder aufhebbar. „In Garmin ersetzen“ macht dasselbe in Garmin Connect (alte Aktivität löschen, reparierte FIT importieren – über das Gateway als Import ohne Weitergabe an Dritte); die passende Garmin-Aktivität wird über die Startzeit gesucht.</p>`);
   return out.join("");
 }
 
@@ -438,6 +443,38 @@ async function onDetailClick(ev, id) {
       renderDetailInto(el);
       return;
     }
+    if (a === "garmin") {
+      t.disabled = true;
+      let r;
+      try {
+        r = await api("GET", `/api/activity/${id}/garmin-match`);
+      } finally {
+        t.disabled = false;
+      }
+      if (r.error) { alert(r.error); return; }
+      const c = r.candidates?.[0];
+      let gid = null;
+      if (c) {
+        const info = `${c.distance != null ? (c.distance / 1000).toFixed(2) + " km · " : ""}Start ${c.startGMT || "?"} UTC · Δ ${c.dt} s`;
+        if (!confirm(`In Garmin ersetzen:\n\nAlte Garmin-Aktivität #${c.activityId} „${c.name}“ (${info}) wird GELÖSCHT und die reparierte FIT hochgeladen (Import ohne Weitergabe an Dritte).\n\nFortfahren?`)) return;
+        gid = c.activityId;
+      } else {
+        const man = prompt("Keine passende Garmin-Aktivität gefunden. Garmin-Activity-ID manuell eingeben (leer = abbrechen):");
+        if (!man) return;
+        if (!/^\d+$/.test(man.trim())) { alert("Ungültige Garmin-ID."); return; }
+        gid = Number(man.trim());
+        if (!confirm(`Garmin-Aktivität #${gid} LÖSCHEN und die reparierte FIT hochladen?\n\nFortfahren?`)) return;
+      }
+      t.disabled = true;
+      t.textContent = "Ersetze in Garmin …";
+      const rr = await api("POST", `/api/activity/${id}/garmin-replace`, { garminId: gid });
+      const dd = S.details[id];
+      if (dd) { dd.garminReplaced = rr.garminReplaced; dd.rollout = { ...(dd.rollout || {}), garmin: rr.garminReplaced.at }; }
+      alert(rr.garminReplaced?.newId ? `In Garmin ersetzt: alte #${rr.garminReplaced.oldId} gelöscht, neue #${rr.garminReplaced.newId} hochgeladen.` : `In Garmin ersetzt: alte #${rr.garminReplaced?.oldId} gelöscht, reparierte FIT hochgeladen.`);
+      renderDetailInto(el);
+      await loadList();
+      return;
+    }
     if (a === "dismiss" || a === "undismiss") {
       const on = a === "dismiss";
       await api("POST", `/api/activity/${id}/dismiss`, { on });
@@ -492,6 +529,10 @@ async function onDetailClick(ev, id) {
       t.textContent = "Original ins Archiv";
     }
     if (a === "rollout") t.checked = !t.checked;
+    if (a === "garmin") {
+      t.disabled = false;
+      t.textContent = "In Garmin ersetzen (löschen + importieren)";
+    }
   }
 }
 

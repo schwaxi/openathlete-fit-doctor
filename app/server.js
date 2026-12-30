@@ -24,6 +24,11 @@ const SESSION_IDLE_MS = 12 * 60 * 60 * 1000;
 const oa = createOA(process.env.OA_API_URL || "http://api:3000");
 const store = createStore(DATA_DIR);
 
+// Garmin-Gateway (Aktivitaet in Garmin ersetzen: loeschen + reparierte FIT importieren)
+const GATEWAY_URL = (process.env.GARMIN_GATEWAY_URL || "").replace(/\/+$/, "");
+const GATEWAY_TOKEN = process.env.GARMIN_GATEWAY_TOKEN || "";
+const GATEWAY_ACCOUNT = process.env.GARMIN_GATEWAY_ACCOUNT || "default";
+
 // ---------------------------------------------------------------------------
 // Sitzungen (nur im Speicher; nach Neustart neu anmelden)
 // ---------------------------------------------------------------------------
@@ -165,6 +170,7 @@ function rowOf(a) {
     replaced: !!a.replaced,
     rollout: a.rollout ?? null,
     archive: !!a.archive,
+    garminReplaced: a.garminReplaced ?? null,
     noData: !!a.noData,
   };
 }
@@ -186,6 +192,71 @@ async function computeRepair(session, eventId) {
   const rep = repairFit(fit, store.cfg.hrMax || 0);
   fs.writeFileSync(store.repairedPath(eventId), Buffer.from(rep.bytes));
   return { rep };
+}
+
+// --- Garmin-Gateway: Aktivität in Garmin Connect ersetzen (alte löschen, reparierte FIT importieren) ---
+async function gateway(method, urlPath, { raw, body } = {}) {
+  if (!GATEWAY_URL || !GATEWAY_TOKEN) return { ok: false, status: 0, error: "Garmin-Gateway nicht konfiguriert (GARMIN_GATEWAY_URL/GATEWAY_TOKEN fehlen)." };
+  const headers = { Authorization: `Bearer ${GATEWAY_TOKEN}` };
+  let payload;
+  if (raw) {
+    headers["Content-Type"] = "application/octet-stream";
+    payload = raw;
+  } else if (body !== undefined) {
+    headers["Content-Type"] = "application/json";
+    payload = JSON.stringify(body);
+  }
+  try {
+    const res = await fetch(GATEWAY_URL + urlPath, { method, headers, body: payload });
+    const text = await res.text();
+    let data = null;
+    try { data = text ? JSON.parse(text) : null; } catch { data = { detail: text.slice(0, 300) }; }
+    return { ok: res.ok, status: res.status, data };
+  } catch (e) {
+    return { ok: false, status: 0, error: `Garmin-Gateway nicht erreichbar (${GATEWAY_URL}): ${e.message}` };
+  }
+}
+function gwError(r) {
+  if (r.error) return r.error;
+  const d = r.data?.detail ?? r.data?.message ?? r.data;
+  const msg = typeof d === "string" ? d : Array.isArray(d) ? d.map((x) => x?.msg || JSON.stringify(x)).join(", ") : d ? JSON.stringify(d) : "";
+  return `Garmin-Gateway: ${msg || "Fehler " + r.status}`;
+}
+/** Startzeit einer Garmin-Aktivitaet als ms (startTimeGMT ist UTC). */
+function parseGarminStart(a) {
+  const s = a?.startTimeGMT ?? a?.startTime ?? a?.beginTimestamp;
+  if (s == null) return null;
+  if (typeof s === "number") return s < 1e12 ? s * 1000 : s;
+  const str = String(s).trim();
+  const t = str.includes("T") ? Date.parse(str) : Date.parse(str.replace(" ", "T") + "Z");
+  return Number.isFinite(t) ? t : null;
+}
+/** Passende Garmin-Aktivitaeten zur OpenAthlete-Aktivitaet suchen (Startzeit +/- 10 Minuten). */
+async function findGarminCandidates(rec) {
+  const start = Date.parse(rec?.startDate || "");
+  if (!Number.isFinite(start)) return { error: "Aktivität hat kein Startdatum." };
+  const d0 = new Date(start - 36 * 3600 * 1000).toISOString().slice(0, 10);
+  const d1 = new Date(start + 36 * 3600 * 1000).toISOString().slice(0, 10);
+  const r = await gateway("GET", `/v1/accounts/${GATEWAY_ACCOUNT}/activities?startDate=${d0}&endDate=${d1}&limit=300`);
+  if (!r.ok) return { error: gwError(r) };
+  const list = Array.isArray(r.data) ? r.data : Array.isArray(r.data?.activities) ? r.data.activities : [];
+  const out = [];
+  for (const a of list) {
+    const gs = parseGarminStart(a);
+    if (!gs) continue;
+    const dt = Math.abs(gs - start) / 1000;
+    if (dt > 600) continue;
+    out.push({
+      activityId: a.activityId ?? a.activityIdString ?? null,
+      name: a.activityName ?? "",
+      startGMT: a.startTimeGMT ?? null,
+      dt: Math.round(dt),
+      distance: a.distance ?? null,
+      typeKey: a.activityType?.typeKey ?? null,
+    });
+  }
+  out.sort((x, y) => x.dt - y.dt);
+  return { candidates: out.slice(0, 5) };
 }
 
 // Rollout-Checkliste: Garmin ist die Quelle, Strava/Runalyze/intervals.icu ziehen von dort nach
@@ -310,6 +381,7 @@ async function handle(req, res) {
       scan: scanner.snapshot(),
       cache: cacheSummary(),
       cfg: { hrMax: store.cfg.hrMax, markPrefix: store.cfg.markPrefix },
+      gateway: { configured: !!(GATEWAY_URL && GATEWAY_TOKEN) },
     });
   }
 
@@ -420,7 +492,7 @@ async function handle(req, res) {
     });
   }
 
-  const am = p.match(/^\/api\/activity\/(\d+)(?:\/(repair|repaired\.fit|replace|mark|exclude|dismiss|rollout|archive|archive\.fit|fit))?$/);
+  const am = p.match(/^\/api\/activity\/(\d+)(?:\/(repair|repaired\.fit|replace|mark|exclude|dismiss|rollout|archive|archive\.fit|garmin-match|garmin-replace|fit))?$/);
   if (am) {
     const eventId = Number(am[1]);
     const action = am[2];
@@ -450,6 +522,42 @@ async function handle(req, res) {
         "Cache-Control": "no-store",
       });
       return res.end(r.buffer);
+    }
+
+    // Garmin: passende Aktivitaet suchen (Startzeit in der Naehe)
+    if (action === "garmin-match" && req.method === "GET") {
+      if (!rec) return send(res, 404, { error: "Aktivität nicht im Scan-Cache." });
+      if (!GATEWAY_URL || !GATEWAY_TOKEN) return send(res, 200, { configured: false, candidates: [], error: "Garmin-Gateway nicht konfiguriert (GARMIN_GATEWAY_URL/GATEWAY_TOKEN fehlen)." });
+      const m = await findGarminCandidates(rec);
+      return send(res, 200, { configured: true, candidates: m.candidates ?? [], error: m.error ?? null });
+    }
+
+    // Garmin: alte Aktivitaet loeschen + reparierte FIT hochladen (Import ohne Weitergabe an Dritte)
+    if (action === "garmin-replace" && req.method === "POST") {
+      if (!rec) return send(res, 404, { error: "Aktivität nicht im Scan-Cache." });
+      if (!GATEWAY_URL || !GATEWAY_TOKEN) return send(res, 400, { error: "Garmin-Gateway nicht konfiguriert." });
+      const b = await readBody(req);
+      const gid = Number(b.garminId);
+      if (!Number.isFinite(gid) || gid <= 0) return send(res, 400, { error: "Garmin-Activity-ID angeben." });
+      const fitFile = store.repairedPath(eventId);
+      if (!fs.existsSync(fitFile)) {
+        const comp = await computeRepair(session, eventId);
+        if (comp.error) return send(res, 502, { error: comp.error });
+      }
+      const bytes = fs.readFileSync(fitFile);
+      const r = await gateway("POST", `/v1/accounts/${GATEWAY_ACCOUNT}/activities/${gid}/replace?mode=import`, { raw: bytes });
+      if (!r.ok) {
+        const err = gwError(r);
+        store.log({ konto: session.email, aktion: "garmin-ersetzt", eventId, garminId: gid, ok: false, fehler: err });
+        return send(res, 502, { error: err });
+      }
+      const at = new Date().toISOString();
+      const gr = { at, oldId: gid, newId: r.data?.newActivityId ?? null, mode: "import" };
+      rec.garminReplaced = gr;
+      rec.rollout = { ...(rec.rollout ?? {}), garmin: at };
+      store.saveScan();
+      store.log({ konto: session.email, aktion: "garmin-ersetzt", eventId, garminId: gid, newId: gr.newId, ok: true });
+      return send(res, 200, { ok: true, garminReplaced: gr });
     }
 
     // Rollout-Checkliste: Garmin ersetzt -> Strava/Runalyze/intervals.icu/OA abgehakt
