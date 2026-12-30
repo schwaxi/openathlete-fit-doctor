@@ -69,6 +69,10 @@
   .find.sel { background:#eef4ff; }
   .ww-wrap { margin-top:10px; border:1px solid var(--line); border-radius:10px; overflow:hidden; background:#fff; }
   iframe.ww { display:block; width:100%; height:480px; border:0; }
+  .rollout { margin:10px 0 0; padding:10px 12px; background:#faf9f6; border:1px solid var(--line); border-radius:10px; font-size:13.5px; }
+  .rollout .ro { display:flex; gap:8px; align-items:flex-start; margin:5px 0; cursor:pointer; }
+  .rollout .ro input { margin-top:3px; }
+  .rollout .ro:has(input:checked) span { color:var(--mut); text-decoration:line-through; }
   .find .fch { font-weight:600; }
   .repair { margin:10px 0 0; padding:10px 12px; background:#faf9f6; border:1px solid var(--line); border-radius:10px; }
   table.ba { border-collapse:collapse; margin:8px 0; font-size:13px; }
@@ -113,6 +117,7 @@
           <button id="btnScanNew" class="btn">Nur neue prüfen</button>
           <button id="btnScanAll" class="btn ghost">Alles neu prüfen</button>
           <button id="btnScanStop" class="btn danger" hidden>Stopp</button>
+          <a class="btn ghost" href="/api/export/flagged.json" target="_blank" rel="noopener" title="JSON-Liste der auffälligen Aktivitäten mit Fehlerfenstern – für eigene Auswertungen / digitalen Zwilling">Fehlerliste (JSON)</a>
         </div>
       </div>
       <div id="progress" class="progress" hidden><div id="progressBar"></div></div>
@@ -128,6 +133,7 @@
             <option value="flagged">Auffällige (🟡 + 🔴)</option>
             <option value="serious">nur 🔴 Probleme</option>
             <option value="dismissed">✅ geprüft: kein Fehler</option>
+            <option value="rollout">Rollout offen</option>
             <option value="all">alle gescannten</option>
           </select>
           <select id="sport" title="Sportart"><option value="">alle Sportarten</option></select>

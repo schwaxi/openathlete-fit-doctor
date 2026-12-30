@@ -198,6 +198,9 @@ function rowHtml(a) {
   if (a.marked) flags.push(`<span class="flag marked">markiert</span>`);
   if (a.excluded) flags.push(`<span class="flag excluded">aus Rekorden ausgeschlossen</span>`);
   if (a.replaced) flags.push(`<span class="flag replaced">ersetzt</span>`);
+  const roDone = a.rollout ? Object.keys(a.rollout).length : 0;
+  if ((a.replaced || roDone > 0) && roDone < ROLLOUT.length) flags.push(`<span class="flag marked">Rollout ${roDone}/${ROLLOUT.length}</span>`);
+  if (a.archive) flags.push(`<span class="flag ok">Archiv</span>`);
   return `<div class="act" data-id="${a.eventId}">
     <div class="act-head" data-a="toggle">
       <span class="lamp">${lamp}</span>
@@ -234,6 +237,13 @@ function chartHref(id, ch) {
   return `/werkstatt/?${ps.toString()}`;
 }
 const FIND_PAD = 30; // Sekunden links/rechts um das Befund-Fenster
+const ROLLOUT = [
+  ["garmin", "Garmin Connect: alte Aktivität gelöscht, reparierte FIT importiert"],
+  ["strava", "Strava: alte Kopie gelöscht"],
+  ["runalyze", "Runalyze: alte Kopie gelöscht"],
+  ["intervals", "intervals.icu: alte Kopie gelöscht"],
+  ["openathlete", "OpenAthlete: erledigt (löschen + importieren oder Sync abwarten)"],
+];
 function focusFinding(id) {
   const d = S.details[id];
   if (!d || !d.findings || !d.findings.length) return null;
@@ -295,9 +305,19 @@ function detailHtml(id) {
   if (d.marked) flags.push("Name markiert");
   if (d.exclusion) flags.push(`aus Rekorden ausgeschlossen${d.exclusion.recordExclusionId ? ` (#${d.exclusion.recordExclusionId})` : ""}`);
   if (d.dismissed) flags.push(`als „kein Fehler“ geprüft am ${fmtDate(d.dismissed.at)}`);
+  if (d.archive) flags.push(`Archiv gesichert am ${fmtDate(d.archive.at)}`);
   if (d.replaced) flags.push(`ersetzt am ${fmtDate(d.replaced.at)}${d.replaced.newEventId ? ` → Aktivität #${d.replaced.newEventId}` : ""}`);
   if (flags.length) out.push(`<p class="hint small">Status: ${esc(flags.join(" · "))}</p>`);
-  if (d.replaced) return out.join("");
+  if (d.findings?.length) {
+    out.push(`<div class="rollout">
+      <b>Rollout nach dem Ersetzen</b> <span class="hint small">Garmin ist die Quelle – reparierte FIT dort einspielen; Strava, Runalyze und intervals.icu ziehen von Garmin nach (alte Kopien dort löschen, Garmin-Löschungen werden nicht weitergegeben).</span>
+      ${ROLLOUT.map(([k, label]) => `<label class="ro"><input type="checkbox" data-a="rollout" data-step="${k}" ${d.rollout?.[k] ? "checked" : ""}/> <span>${esc(label)}</span></label>`).join("")}
+    </div>`);
+  }
+  if (d.replaced) {
+    if (d.archive) out.push(`<div class="row" style="margin-top:8px"><a class="btn ghost" href="/api/activity/${id}/archive.fit?kind=original">Archiv: Original</a>${d.archive.repaired ? ` <a class="btn ghost" href="/api/activity/${id}/archive.fit?kind=repaired">Archiv: repariert</a>` : ""}</div>`);
+    return out.join("");
+  }
   if (d.findings?.length) {
     out.push(`<div class="row" style="margin-top:10px">
       <button class="btn" data-a="repair">Reparieren (Vorschau)</button>
@@ -306,6 +326,9 @@ function detailHtml(id) {
         : `<button class="btn" data-a="dismiss">✅ Kein Fehler – passt so</button>`}
       <a class="btn ghost" target="_blank" rel="noopener" href="${chartHref(id)}">In neuem Tab öffnen</a>
       ${d.repairedOnDisk || d.repair ? `<a class="btn ghost" data-a="download" href="/api/activity/${id}/repaired.fit">Reparierte FIT herunterladen</a>` : ""}
+      ${d.archive?.original
+        ? `<a class="btn ghost" href="/api/activity/${id}/archive.fit?kind=original" title="Archiv-Kopie des Originals">Archiv: Original</a>${d.archive.repaired ? ` <a class="btn ghost" href="/api/activity/${id}/archive.fit?kind=repaired">Archiv: repariert</a>` : ""}`
+        : `<button class="btn ghost" data-a="archive" title="Original (und reparierte) FIT nach data/archiv sichern">Original ins Archiv</button>`}
     </div>`);
     const v = findView(id);
     const wps = new URLSearchParams({ embed: "1", fit: `/api/activity/${id}/fit` });
@@ -398,6 +421,23 @@ async function onDetailClick(ev, id) {
       postView(id);
       return;
     }
+    if (a === "rollout") {
+      const step = t.dataset.step;
+      const on = !!t.checked;
+      const r = await api("POST", `/api/activity/${id}/rollout`, { step, on });
+      const dd = S.details[id];
+      if (dd) dd.rollout = r.rollout;
+      return;
+    }
+    if (a === "archive") {
+      t.disabled = true;
+      t.textContent = "Sichere …";
+      const r = await api("POST", `/api/activity/${id}/archive`, {});
+      const dd = S.details[id];
+      if (dd) dd.archive = { at: r.at, original: r.original, repaired: r.repaired };
+      renderDetailInto(el);
+      return;
+    }
     if (a === "dismiss" || a === "undismiss") {
       const on = a === "dismiss";
       await api("POST", `/api/activity/${id}/dismiss`, { on });
@@ -447,6 +487,11 @@ async function onDetailClick(ev, id) {
       t.disabled = false;
       t.textContent = "Reparieren (Vorschau)";
     }
+    if (a === "archive") {
+      t.disabled = false;
+      t.textContent = "Original ins Archiv";
+    }
+    if (a === "rollout") t.checked = !t.checked;
   }
 }
 

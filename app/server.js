@@ -160,6 +160,8 @@ function rowOf(a) {
     dismissed: !!a.dismissed,
     excluded: !!a.exclusion,
     replaced: !!a.replaced,
+    rollout: a.rollout ?? null,
+    archive: !!a.archive,
     noData: !!a.noData,
   };
 }
@@ -181,6 +183,50 @@ async function computeRepair(session, eventId) {
   const rep = repairFit(fit, store.cfg.hrMax || 0);
   fs.writeFileSync(store.repairedPath(eventId), Buffer.from(rep.bytes));
   return { rep };
+}
+
+// Rollout-Checkliste: Garmin ist die Quelle, Strava/Runalyze/intervals.icu ziehen von dort nach
+const ROLLOUT_STEPS = ["garmin", "strava", "runalyze", "intervals", "openathlete"];
+function rolloutOpen(a) {
+  const done = Object.keys(a?.rollout ?? {}).length;
+  if (done >= ROLLOUT_STEPS.length) return false;
+  return done > 0 || !!a?.replaced;
+}
+
+function archiveNames(rec, eventId) {
+  const date = (rec?.startDate || "").slice(0, 10) || "aktivitaet";
+  const base = `${eventId}-${date}-${safeFileName(rec?.name || "aktivitaet")}`;
+  return { original: `${base}-original.fit`, repaired: `${base}-repariert.fit` };
+}
+
+/**
+ * Original-FIT (und, falls vorhanden, die reparierte) ins Archiv legen.
+ * Wird vor jedem Ersetzen aufgerufen und kann auch von Hand angestossen werden.
+ */
+async function archiveActivity(session, eventId, rec) {
+  const names = archiveNames(rec, eventId);
+  const originalPath = path.join(store.archiveDir, names.original);
+  let wroteOriginal = false;
+  if (!fs.existsSync(originalPath)) {
+    const r = await authed(session, "GET", `/event/${eventId}/fit`, { raw: true });
+    if (!r.ok) return { ok: false, error: `Original-FIT nicht abrufbar: ${apiError(r)}` };
+    fs.writeFileSync(originalPath, Buffer.from(r.buffer));
+    wroteOriginal = true;
+  }
+  let repairedFile = rec?.archive?.repaired ?? null;
+  if (fs.existsSync(store.repairedPath(eventId))) {
+    fs.copyFileSync(store.repairedPath(eventId), path.join(store.archiveDir, names.repaired));
+    repairedFile = names.repaired;
+  }
+  const archive = { ...(rec?.archive ?? {}), at: new Date().toISOString(), original: names.original, repaired: repairedFile };
+  if (rec) {
+    rec.archive = archive;
+    store.saveScan();
+  }
+  if (wroteOriginal || repairedFile) {
+    store.log({ konto: session.email, aktion: "archiviert", eventId, name: rec?.name, startDate: rec?.startDate, original: names.original, repaired: repairedFile });
+  }
+  return { ok: true, ...archive };
 }
 
 async function uploadRepaired(session, bytes, name, fileName) {
@@ -291,6 +337,37 @@ async function handle(req, res) {
     return send(res, 200, { ok: true, ...scanner.stop() });
   }
 
+  // Fehlerliste fuer eigene Auswertungen / digitalen Zwilling
+  if (p === "/api/export/flagged.json" && req.method === "GET") {
+    const iso = (t) => (Number.isFinite(t) ? new Date(t * 1000).toISOString() : null);
+    const acts = Object.values(store.scan.activities)
+      .filter((a) => a.level >= 2 && !a.dismissed)
+      .sort((x, y) => new Date(y.startDate || 0) - new Date(x.startDate || 0));
+    const data = {
+      generatedAt: new Date().toISOString(),
+      source: "openathlete-fit-doctor",
+      hinweis:
+        "Aktivitaeten mit Datenfehlern (fit-doctor). Fuer Auswertungen (z. B. digitaler Zwilling): Aktivitaet auslassen oder die Fehlerfenster (t0/t1 Unix-Sekunden UTC, von/bis ISO) ausklammern. Kein offizieller OpenAthlete-Export.",
+      count: acts.length,
+      activities: acts.map((a) => ({
+        eventId: a.eventId,
+        startDate: a.startDate,
+        name: a.name,
+        sport: a.sport,
+        level: a.level,
+        kinds: [...new Set((a.findings ?? []).map((f) => f.kind))],
+        findings: (a.findings ?? []).map((f) => ({
+          ch: f.ch, kind: f.kind, action: f.action, n: f.n,
+          t0: f.t0, t1: f.t1, von: iso(f.t0), bis: iso(f.t1), min: f.min, max: f.max,
+        })),
+      })),
+    };
+    try {
+      fs.writeFileSync(path.join(store.dataDir, "flagged-export.json"), JSON.stringify(data, null, 2));
+    } catch { /* egal */ }
+    return send(res, 200, data);
+  }
+
   // --- Aktivitaeten ---------------------------------------------------------
   if (p === "/api/activities" && req.method === "GET") {
     const level = url.searchParams.get("level") || "flagged"; // flagged | serious | all
@@ -319,6 +396,7 @@ async function handle(req, res) {
     if (level === "flagged") acts = acts.filter((a) => a.level >= 2 && !a.dismissed);
     else if (level === "serious") acts = acts.filter((a) => a.level >= 3 && !a.dismissed);
     else if (level === "dismissed") acts = acts.filter((a) => !!a.dismissed);
+    else if (level === "rollout") acts = acts.filter(rolloutOpen);
     else acts = acts.filter((a) => !a.noData);
     if (sport) acts = acts.filter((a) => String(a.sport || "").toUpperCase() === sport);
     if (kinds) {
@@ -339,7 +417,7 @@ async function handle(req, res) {
     });
   }
 
-  const am = p.match(/^\/api\/activity\/(\d+)(?:\/(repair|repaired\.fit|replace|mark|exclude|dismiss|fit))?$/);
+  const am = p.match(/^\/api\/activity\/(\d+)(?:\/(repair|repaired\.fit|replace|mark|exclude|dismiss|rollout|archive|archive\.fit|fit))?$/);
   if (am) {
     const eventId = Number(am[1]);
     const action = am[2];
@@ -369,6 +447,45 @@ async function handle(req, res) {
         "Cache-Control": "no-store",
       });
       return res.end(r.buffer);
+    }
+
+    // Rollout-Checkliste: Garmin ersetzt -> Strava/Runalyze/intervals.icu/OA abgehakt
+    if (action === "rollout" && req.method === "POST") {
+      if (!rec) return send(res, 404, { error: "Aktivität nicht im Scan-Cache." });
+      const b = await readBody(req);
+      const step = String(b.step || "");
+      if (!ROLLOUT_STEPS.includes(step)) return send(res, 400, { error: "Unbekannter Rollout-Schritt." });
+      const ro = { ...(rec.rollout ?? {}) };
+      if (b.on !== false) ro[step] = new Date().toISOString();
+      else delete ro[step];
+      rec.rollout = Object.keys(ro).length ? ro : null;
+      store.saveScan();
+      return send(res, 200, { ok: true, rollout: rec.rollout });
+    }
+
+    // Original (und reparierte) FIT ins Archiv sichern
+    if (action === "archive" && req.method === "POST") {
+      if (!rec) return send(res, 404, { error: "Aktivität nicht im Scan-Cache." });
+      const a = await archiveActivity(session, eventId, rec);
+      if (!a.ok) return send(res, 502, { error: a.error });
+      return send(res, 200, a);
+    }
+
+    // Datei aus dem Archiv herunterladen (?kind=original|repaired)
+    if (action === "archive.fit" && req.method === "GET") {
+      const kind = url.searchParams.get("kind") === "repaired" ? "repaired" : "original";
+      const file = rec?.archive?.[kind];
+      if (!file) return send(res, 404, { error: "Dazu liegt nichts im Archiv." });
+      const fp = path.join(store.archiveDir, path.basename(file));
+      if (!fs.existsSync(fp)) return send(res, 404, { error: "Archivdatei nicht gefunden." });
+      const buf = fs.readFileSync(fp);
+      res.writeHead(200, {
+        "Content-Type": "application/octet-stream",
+        "Content-Disposition": `attachment; filename="${encodeURIComponent(path.basename(file))}"`,
+        "Content-Length": buf.length,
+        "Cache-Control": "no-store",
+      });
+      return res.end(buf);
     }
 
     // Geprueft: kein Fehler (Fehlalarm) – Aktivitaet bleibt unangetastet, zaehlt nicht mehr als auffaellig
@@ -487,6 +604,8 @@ async function handle(req, res) {
       const ev = await authed(session, "GET", `/event/${eventId}`);
       const name = String(ev.data?.name ?? rec?.name ?? "").slice(0, 100) || "Aktivität";
       const date = (rec?.startDate || "").slice(0, 10) || "aktivitaet";
+      const arch = await archiveActivity(session, eventId, rec);
+      if (!arch.ok) return send(res, 502, { error: `Archiv sichern fehlgeschlagen (nichts gelöscht): ${arch.error}` });
       const del = await authed(session, "DELETE", `/event/${eventId}`);
       if (!del.ok) return send(res, 502, { error: `Löschen des Originals fehlgeschlagen: ${apiError(del)} – nichts geändert.` });
       const up = await uploadRepaired(session, bytes, name, `${date}-${safeFileName(name)}.fit`);

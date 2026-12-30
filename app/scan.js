@@ -93,6 +93,8 @@ export function createScanner({ authed, apiError, store, getHrMax }) {
         const keepExclusion = old.exclusion ?? null;
         const keepReplaced = old.replaced ?? null;
         const keepDismissed = old.dismissed ?? null;
+        const keepRollout = old.rollout ?? null;
+        const keepArchive = old.archive ?? null;
         const { buffer, error, status } = await fetchFit(session, e.eventId);
         if (!buffer) {
           job.done++;
@@ -101,7 +103,7 @@ export function createScanner({ authed, apiError, store, getHrMax }) {
             job.lastError = `${e.eventId}: ${error}`;
             continue;
           }
-          store.scan.activities[e.eventId] = { ...meta(e), records: 0, findings: [], level: 1, noData: true, note: error, scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed };
+          store.scan.activities[e.eventId] = { ...meta(e), records: 0, findings: [], level: 1, noData: true, note: error, scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed, rollout: keepRollout, archive: keepArchive };
           job.skipped++;
           job.done++;
           if (job.done % 15 === 0) store.saveScan();
@@ -110,18 +112,18 @@ export function createScanner({ authed, apiError, store, getHrMax }) {
         try {
           const fit = readFit(buffer);
           if ((fit.by.recordMesgs ?? []).length < 10) {
-            store.scan.activities[e.eventId] = { ...meta(e), records: (fit.by.recordMesgs ?? []).length, findings: [], level: 1, noData: true, note: "zu wenige Messpunkte", scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed };
+            store.scan.activities[e.eventId] = { ...meta(e), records: (fit.by.recordMesgs ?? []).length, findings: [], level: 1, noData: true, note: "zu wenige Messpunkte", scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed, rollout: keepRollout, archive: keepArchive };
             job.skipped++;
           } else {
             const a = analyzeFit(fit, hrMax);
             const findings = summarizeFindings(a.byCh);
             const level = levelOf(a.byCh);
-            store.scan.activities[e.eventId] = { ...meta(e), records: a.recs.length, chans: a.chans, findings, level, scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed };
+            store.scan.activities[e.eventId] = { ...meta(e), records: a.recs.length, chans: a.chans, findings, level, scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed, rollout: keepRollout, archive: keepArchive };
             job.scanned++;
             if (level >= 2) job.flagged++;
           }
         } catch (err) {
-          store.scan.activities[e.eventId] = { ...meta(e), records: 0, findings: [], level: 1, noData: true, note: err.message, scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed };
+          store.scan.activities[e.eventId] = { ...meta(e), records: 0, findings: [], level: 1, noData: true, note: err.message, scannedAt: new Date().toISOString(), marked: keep, exclusion: keepExclusion, replaced: keepReplaced, dismissed: keepDismissed, rollout: keepRollout, archive: keepArchive };
           job.skipped++;
           job.lastError = `${e.eventId}: ${err.message}`;
         }

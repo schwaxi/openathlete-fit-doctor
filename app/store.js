@@ -10,6 +10,8 @@ export function createStore(dataDir) {
   const logFile = path.join(dataDir, "aenderungen.log");
   const repairedDir = path.join(dataDir, "repaired");
   fs.mkdirSync(repairedDir, { recursive: true });
+  const archiveDir = path.join(dataDir, "archiv");
+  fs.mkdirSync(archiveDir, { recursive: true });
 
   const readJson = (file, fallback) => {
     try {
@@ -32,6 +34,7 @@ export function createStore(dataDir) {
   return {
     dataDir,
     repairedDir,
+    archiveDir,
     get scan() {
       return scan;
     },
