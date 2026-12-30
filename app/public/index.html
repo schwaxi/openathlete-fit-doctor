@@ -61,6 +61,7 @@
   .flag.marked { color:var(--warn); border-color:var(--warn); }
   .flag.excluded { color:var(--mut); }
   .flag.replaced { color:var(--ok); border-color:var(--ok); }
+  .flag.ok { color:var(--ok); border-color:var(--ok); }
   .act-body { padding:6px 6px 16px 34px; }
   .find { margin:4px 0; font-size:13.5px; padding:2px 5px; margin-left:-5px; border-radius:6px; }
   .find[data-a="focus"] { cursor:pointer; }
@@ -126,6 +127,7 @@
           <select id="filter" title="Ampel">
             <option value="flagged">Auffällige (🟡 + 🔴)</option>
             <option value="serious">nur 🔴 Probleme</option>
+            <option value="dismissed">✅ geprüft: kein Fehler</option>
             <option value="all">alle gescannten</option>
           </select>
           <select id="sport" title="Sportart"><option value="">alle Sportarten</option></select>

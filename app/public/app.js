@@ -120,7 +120,7 @@ function renderStatus() {
   const st = S.status;
   if (!st) return;
   const c = st.cache;
-  $("#statusLine").textContent = `${c.activities} Aktivitäten im Cache (${c.withData} mit Aufzeichnung) · ${c.flagged} auffällig, davon ${c.serious} 🔴 · zuletzt gescannt: ${fmtDate(c.updatedAt)}`;
+  $("#statusLine").textContent = `${c.activities} Aktivitäten im Cache (${c.withData} mit Aufzeichnung) · ${c.flagged} auffällig, davon ${c.serious} 🔴${c.dismissed ? ` · ${c.dismissed} ✅ geprüft (kein Fehler)` : ""} · zuletzt gescannt: ${fmtDate(c.updatedAt)}`;
   const sc = st.scan;
   $("#btnScanNew").hidden = sc.running;
   $("#btnScanAll").hidden = sc.running;
@@ -190,10 +190,11 @@ function renderFacets() {
 }
 
 function rowHtml(a) {
-  const lamp = a.level === 3 ? "🔴" : a.level === 2 ? "🟡" : "🟢";
+  const lamp = a.dismissed ? "✅" : a.level === 3 ? "🔴" : a.level === 2 ? "🟡" : "🟢";
   const counts = (a.counts || []).map((c) => `${CH[c.ch] || c.ch}: ${c.count}× ${KIND[c.kind] || c.kind}`).join(" · ") || (a.noData ? "keine Aufzeichnung" : "");
   const meta = [a.distance != null ? `${(a.distance / 1000).toFixed(2)} km` : null, a.movingTime ? fmtDur(a.movingTime) : null].filter(Boolean).join(" · ");
   const flags = [];
+  if (a.dismissed) flags.push(`<span class="flag ok">kein Fehler</span>`);
   if (a.marked) flags.push(`<span class="flag marked">markiert</span>`);
   if (a.excluded) flags.push(`<span class="flag excluded">aus Rekorden ausgeschlossen</span>`);
   if (a.replaced) flags.push(`<span class="flag replaced">ersetzt</span>`);
@@ -293,12 +294,16 @@ function detailHtml(id) {
   const flags = [];
   if (d.marked) flags.push("Name markiert");
   if (d.exclusion) flags.push(`aus Rekorden ausgeschlossen${d.exclusion.recordExclusionId ? ` (#${d.exclusion.recordExclusionId})` : ""}`);
+  if (d.dismissed) flags.push(`als „kein Fehler“ geprüft am ${fmtDate(d.dismissed.at)}`);
   if (d.replaced) flags.push(`ersetzt am ${fmtDate(d.replaced.at)}${d.replaced.newEventId ? ` → Aktivität #${d.replaced.newEventId}` : ""}`);
   if (flags.length) out.push(`<p class="hint small">Status: ${esc(flags.join(" · "))}</p>`);
   if (d.replaced) return out.join("");
   if (d.findings?.length) {
     out.push(`<div class="row" style="margin-top:10px">
       <button class="btn" data-a="repair">Reparieren (Vorschau)</button>
+      ${d.dismissed
+        ? `<button class="btn ghost" data-a="undismiss">„Kein Fehler“ zurücknehmen</button>`
+        : `<button class="btn" data-a="dismiss">✅ Kein Fehler – passt so</button>`}
       <a class="btn ghost" target="_blank" rel="noopener" href="${chartHref(id)}">In neuem Tab öffnen</a>
       ${d.repairedOnDisk || d.repair ? `<a class="btn ghost" data-a="download" href="/api/activity/${id}/repaired.fit">Reparierte FIT herunterladen</a>` : ""}
     </div>`);
@@ -315,7 +320,7 @@ function detailHtml(id) {
       ${d.exclusion ? `<button class="btn small ghost" data-a="unexclude">Ausschluss aufheben</button>` : `<button class="btn small ghost" data-a="exclude">Aus Rekorden ausschließen</button>`}
       ${d.findings?.length ? `<button class="btn small danger" data-a="replace">Original löschen &amp; reparierte FIT importieren</button>` : ""}
     </div>
-    <p class="hint small">„Markieren“ setzt „⚠ Datenfehler – “ vor den Namen. „Ausschließen“ nimmt die Aktivität aus den Bestwerten/Rekorden (Aktivität bleibt). „Ersetzen“ löscht die Aktivität in OpenAthlete und importiert die reparierte FIT – nur bei Aktivitäten ohne Garmin-Rück-Sync.</p>`);
+    <p class="hint small">„Markieren“ setzt „⚠ Datenfehler – “ vor den Namen. „Ausschließen“ nimmt die Aktivität aus den Bestwerten/Rekorden (Aktivität bleibt). „Ersetzen“ löscht die Aktivität in OpenAthlete und importiert die reparierte FIT – nur bei Aktivitäten ohne Garmin-Rück-Sync. „Kein Fehler – passt so“ markiert die Aktivität als geprüft (Fehlalarm): nichts wird geändert, sie zählt nicht mehr als auffällig und ist unter Filter „✅ geprüft: kein Fehler“ wieder aufhebbar.</p>`);
   return out.join("");
 }
 
@@ -391,6 +396,15 @@ async function onDetailClick(ev, id) {
       S.focus[id] = Number(t.dataset.k) || 0;
       if (el) el.querySelectorAll(".find[data-a=focus]").forEach((x) => x.classList.toggle("sel", Number(x.dataset.k) === S.focus[id]));
       postView(id);
+      return;
+    }
+    if (a === "dismiss" || a === "undismiss") {
+      const on = a === "dismiss";
+      await api("POST", `/api/activity/${id}/dismiss`, { on });
+      const dd = S.details[id];
+      if (dd) dd.dismissed = on ? { at: new Date().toISOString() } : null;
+      await loadStatus();
+      await loadList();
       return;
     }
     if (a === "repair") {

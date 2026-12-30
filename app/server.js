@@ -125,11 +125,13 @@ function serveStatic(req, res, urlPath) {
 
 function cacheSummary() {
   const acts = Object.values(store.scan.activities);
+  const open = acts.filter((a) => !a.dismissed);
   return {
     activities: acts.length,
     withData: acts.filter((a) => !a.noData).length,
-    flagged: acts.filter((a) => a.level >= 2).length,
-    serious: acts.filter((a) => a.level === 3).length,
+    flagged: open.filter((a) => a.level >= 2).length,
+    serious: open.filter((a) => a.level === 3).length,
+    dismissed: acts.filter((a) => a.dismissed).length,
     updatedAt: store.scan.updatedAt,
   };
 }
@@ -155,6 +157,7 @@ function rowOf(a) {
     counts: [...agg.values()],
     kinds: [...new Set((a.findings ?? []).map((f) => f.kind))],
     marked: !!a.marked,
+    dismissed: !!a.dismissed,
     excluded: !!a.exclusion,
     replaced: !!a.replaced,
     noData: !!a.noData,
@@ -301,7 +304,7 @@ async function handle(req, res) {
     // Facetten ueber alle auffaelligen Aktivitaeten (unabhaengig von Sportart-/Arten-Filter)
     const sportFac = new Map(), kindFac = new Map();
     for (const a of all) {
-      if (a.level < 2) continue;
+      if (a.level < 2 || a.dismissed) continue;
       const sp = a.sport || "";
       sportFac.set(sp, (sportFac.get(sp) || 0) + 1);
       const seen = new Set();
@@ -313,8 +316,9 @@ async function handle(req, res) {
     }
 
     let acts = all;
-    if (level === "flagged") acts = acts.filter((a) => a.level >= 2);
-    else if (level === "serious") acts = acts.filter((a) => a.level >= 3);
+    if (level === "flagged") acts = acts.filter((a) => a.level >= 2 && !a.dismissed);
+    else if (level === "serious") acts = acts.filter((a) => a.level >= 3 && !a.dismissed);
+    else if (level === "dismissed") acts = acts.filter((a) => !!a.dismissed);
     else acts = acts.filter((a) => !a.noData);
     if (sport) acts = acts.filter((a) => String(a.sport || "").toUpperCase() === sport);
     if (kinds) {
@@ -335,7 +339,7 @@ async function handle(req, res) {
     });
   }
 
-  const am = p.match(/^\/api\/activity\/(\d+)(?:\/(repair|repaired\.fit|replace|mark|exclude|fit))?$/);
+  const am = p.match(/^\/api\/activity\/(\d+)(?:\/(repair|repaired\.fit|replace|mark|exclude|dismiss|fit))?$/);
   if (am) {
     const eventId = Number(am[1]);
     const action = am[2];
@@ -365,6 +369,18 @@ async function handle(req, res) {
         "Cache-Control": "no-store",
       });
       return res.end(r.buffer);
+    }
+
+    // Geprueft: kein Fehler (Fehlalarm) – Aktivitaet bleibt unangetastet, zaehlt nicht mehr als auffaellig
+    if (action === "dismiss" && req.method === "POST") {
+      if (!rec) return send(res, 404, { error: "Aktivität nicht im Scan-Cache." });
+      const b = await readBody(req);
+      const on = b.on !== false;
+      if (on) rec.dismissed = { at: new Date().toISOString(), by: session.email ?? "" };
+      else delete rec.dismissed;
+      store.saveScan();
+      store.log({ konto: session.email, aktion: on ? "kein-fehler-markiert" : "kein-fehler-aufgehoben", eventId });
+      return send(res, 200, { ok: true, dismissed: !!rec.dismissed });
     }
 
     if (action === "repair" && req.method === "POST") {
